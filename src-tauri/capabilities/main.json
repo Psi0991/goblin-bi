@@ -1,0 +1,6 @@
+{
+  "identifier": "main",
+  "description": "Local Goblin BI dashboard",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}

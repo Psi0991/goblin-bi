@@ -1,0 +1,90 @@
+# Market data
+
+Goblin BI keeps one selected house in browser memory. Opening live mode, switching markets and refreshing request a new snapshot. Filters, pricing scenarios and inventory edits run locally. The fixture is a deterministic set of invented development prices for selected catalog items. Its timestamp is fixed, demand is unknown and reloading it cannot make it current.
+
+## Enable Blizzard
+
+1. Sign in to Battle.net developer clients and open an existing client or create one named **Goblin BI**. Its intended use is reading public WoW Forever auction listings for local crafting analysis. Goblin BI uses the client credentials grant, which has no browser sign-in callback. [Battle.net developer clients](https://community.developer.battle.net/access/clients)
+2. Open **Goblin BI** from Windows Start, or run the web version with `pnpm dev`. Open **Market connection → Live Blizzard API** and choose a region, ruleset and auction house. In the web version, the URL query `?setup=blizzard` opens this form directly.
+3. Copy the client ID and client secret into the local form and choose **Save and load auctions**. Goblin BI verifies them with Battle.net, saves the pair, and loads the selected house immediately. A rejected pair leaves any earlier saved credentials in place.
+4. Check the dashboard for **Blizzard refresh complete**, the ordinary and commodity listing counts, and the received time. The market bar shows Blizzard’s snapshot time, which can precede the received time. The source badge and successful credential check alone do not verify a market refresh.
+
+The desktop app saves the pair in Windows Credential Manager and handles authentication and market requests in its Rust process. Use **Change Blizzard credentials** to replace the saved client. If you previously set up the web version, you can copy its client into an empty desktop credential entry by running the following from the repository root. The import validates the client with Battle.net before saving.
+
+```powershell
+& "$env:LOCALAPPDATA\Goblin BI\goblin-bi.exe" --import-blizzard .\.env.goblin-bi.json
+```
+
+The web version's local form writes a plaintext, Git-ignored `.env.goblin-bi.json` in the project root, outside the web public directory. The dev server denies HTTP access to `.env.*` files. Keep the file private. On restart this pair takes precedence over the server environment. To return to environment configuration, remove that file and restart with **BLIZZARD_CLIENT_ID** and **BLIZZARD_CLIENT_SECRET** in the process environment or root `.env.local`.
+
+In the web version, credential writes require a direct same-origin HTTP POST on loopback. A static-only host supports fixture and import. For hosted live reads, route `/api/market/*` to the read-only handler in `api/handler.ts` with credentials supplied server-side.
+
+The proxy exchanges the credentials using HTTP Basic authentication and `grant_type=client_credentials` at `https://oauth.battle.net/token`. The bearer token stays in server memory and is renewed before expiry. Neither credential belongs in a Vite public environment variable, browser bundle, addon or snapshot.
+
+## Forever routes
+
+The API host is `{region}.api.blizzard.com`. Each request supplies `namespace=dynamic-forever-{region}` and a region-appropriate locale. US includes Oceania. EU, KR and TW also use the international developer credentials. China requires separate developer access and is outside this integration. [Forever client library region and namespace observations](https://blizzard.pinta.land/forever/basics/)
+
+| Document | HTTP GET path |
+| --- | --- |
+| Region's rulesets | `/data/wow/ruleset/index` |
+| Ruleset's houses | `/data/wow/ruleset/{rulesetId}/auctions/` |
+| Ordinary auctions | `/data/wow/ruleset/{rulesetId}/auctions/{houseId}` |
+| Commodity auctions | `/data/wow/ruleset/{rulesetId}/auctions/{houseId}/commodities` |
+
+The house index tries the trailing-slash route first, then the recorded `/auctions/index` variant on a 404. Both books must succeed before a refresh replaces the previous snapshot. An officially empty ordinary house can omit its listing array. A missing or malformed commodity document fails the refresh. Bid-only auctions offer no executable buyout and are excluded. [Live-response notes from the blizzard_api maintainer](https://blizzard.pinta.land/forever/auctions/) · [Independent endpoint probes](https://mhuijskens.com/WoWForever/Api/)
+
+The open-source WoW Forever AH Tracker independently implements the same per-house routes. It reports single-quantity regular listings in its early live sample. The Goblin BI adapter also accepts a whole stack with an integer total buyout. [WoW Forever AH Tracker](https://github.com/cnanas/Wow-Forever-Auction)
+
+The API has returned the same house IDs under different ruleset URLs. Choose one matching house and preserve that ID throughout. The RP mappings follow the community's observed assignment. Numeric house IDs identify the book even if Blizzard changes the index. [Erorus's ruleset and house mapping](https://us.forums.blizzard.com/en/blizzard/t/wow-forever-auction-api-what-do-the-5-sets-of-auction-house/60822) · [Published scan cross-checks](https://auctionhouse.tk.gg/data/)
+
+| Ruleset | Region | Alliance | Horde | Blackwater |
+| --- | --- | ---: | ---: | ---: |
+| PvP (1) | US, EU, KR, TW | 110 | 113 | 116 |
+| Normal (2) | US, EU, KR, TW | 111 | 114 | 117 |
+| Roleplay (3) | US, EU | 119 | 120 | 121 |
+| Roleplay PvP (15) | US, EU | 123 | 124 | 125 |
+
+The additional 112, 115 and 118 group was empty in the inspected records and is excluded from the active selector. Faction houses retain 5% of a successful sale, Blackwater 15%, rounded down to whole copper. These defaults match recorded Forever client table fields and successful player transactions. Expired or cancelled listings can lose their posting deposit. The estimates assume a successful sale. [Client database findings](https://daybreakforever.com/discoveries/systems) · [WoWFAH's measured fees](https://wowfah.com/guides/wow-forever-auction-house-cut-and-deposit)
+
+## Depth, timestamps and refresh failures
+
+An ordinary auction preserves its full stack quantity and total buyout. Its displayed integer unit price rounds up. A commodity preserves unit price and permits buying individual units. Every normalized row retains the upstream auction ID. Published time for the combined price book is the older of the two Last-Modified headers. The original publication time for each component is also retained. A missing header produces an unknown combined time. The browser's successful refresh time records when it received the data.
+
+A snapshot older than two hours is stale. A missing published time or clock discrepancy greater than five minutes into the future also fails the freshness check. The provider does not substitute fixture data on a live failure. Concurrent requests for the same book share one upstream operation. The proxy holds up to two successful snapshots for one minute and observes Blizzard's HTTP 429 Retry-After. The token, cache and demand results disappear on process exit.
+
+## Demand
+
+For live US and EU houses, the proxy requests the public Auction House market overview at most once per house per hour. It uses the provider's house-specific `vol24` **inferred** units when an item has 24 hours of measured flow and its overview is within two hours of the request. It identifies the house and column names in each response. Missing observations, provider outages and other regions yield unknown demand. A measured zero remains zero. The normalized snapshot includes the source and observation time when estimates are available. Sales and cancellations cannot always be distinguished in successive books. Only player transaction records can verify personal sales. [Auction House methodology and field definitions](https://auctionhouse.tk.gg/data/)
+
+On 2026-11-29 the live US Normal Alliance refresh returned both authenticated Blizzard books. The public demand feed reported 24 hours of coverage for 7,222 items in its 21:26 UTC observation. The dashboard displays the estimate for the selected output alongside listed supply. Estimates more than two hours old remain visible with their timestamp and are excluded from the automatic demand cap.
+
+### Other providers reviewed
+
+- BootyBayBroker publishes market analysis and documents how it infers sales. Its hourly figures and desktop delivery have their own terms. No raw-book agreement was assumed. [Methodology](https://bootybaybroker.com/methodology) · [Terms](https://bootybaybroker.com/terms)
+- Umbral Market publishes a free attributed API. Its bulk items feed includes depth summaries and TSM region-wide sales. A regional estimate cannot measure the selected house's absorption, and summary figures cannot reconstruct whole-stack purchases. [API terms and schema](https://umbralmarket.com/forever/developers)
+- ForeverDB publishes static game data and directs developers to Blizzard for its auction data. [Developer access](https://foreverdb.net/developers)
+- AuctionHouse.fyi accepts player-observed, grouped order books. Completeness and access vary by feature and market. Unit summaries alone cannot recover individual auction IDs. [Book model](https://auctionhouse.fyi/docs/api/data-model) · [Endpoint access](https://auctionhouse.fyi/docs/api/reference)
+- AHledger offers attributed scan-derived prices and static game data. Median, minimum and quantity lack the full executable price distribution. [Open data](https://ahledger.com/data)
+- Forever AH exposes individual-item auctions and estimates volume using disappearances that can include cancellations. Its owner asks clients to throttle reads, so the application avoids crawling an entire catalog item by item. [API and methodology](https://forever-ah.com/api/)
+
+## Normalized JSON import
+
+This small synthetic example is a complete, importable snapshot. All prices are integer copper. Each file represents one market and a single observation. Imported files claiming a live source are labeled imported. A fixture retains its fixture label. The importer rejects duplicate auction IDs within either book, missing prices, invalid quantities and inconsistent buyouts.
+
+```json
+{
+  "version": 1,
+  "source": "fixture",
+  "region": "us",
+  "rulesetId": 2,
+  "auctionHouseId": 111,
+  "asOf": "2026-11-29T17:00:00Z",
+  "listings": [
+    {"itemId": 13463, "auctionId": "sample-1", "quantity": 10, "unitPrice": 3600, "buyout": 36000, "commodity": true},
+    {"itemId": 13521, "auctionId": "sample-2", "quantity": 1, "unitPrice": 75000, "buyout": 75000, "commodity": false}
+  ]
+}
+```
+
+Use `asOf: null` for an unknown publication time. Optional `listingTimes` contains `auctions` and `commodities` as ISO timestamps or null. Optional `demand` maps item IDs to estimated units/day and requires a descriptive `demandSource` and ISO `demandAsOf`. Omit unknown items. A booking period, weighting method and source belong in the demand provenance. Files record current supply and estimated revenue. They do not record realized profits.

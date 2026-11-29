@@ -1,0 +1,10 @@
+{
+  "cases": [
+    {"name":"faction single","outputQty":1,"salePrice":10000,"feeBps":500,"materialCost":2000,"netRevenue":9500,"profit":7500,"breakEven":2105},
+    {"name":"neutral multi-output","outputQty":3,"salePrice":999,"feeBps":1500,"materialCost":2600,"netRevenue":2548,"profit":-52,"breakEven":1020},
+    {"name":"one copper fee rounding","outputQty":1,"salePrice":19,"feeBps":500,"materialCost":19,"netRevenue":19,"profit":0,"breakEven":19},
+    {"name":"multiple outputs below one copper fee","outputQty":4,"salePrice":2,"feeBps":500,"materialCost":7,"netRevenue":8,"profit":1,"breakEven":2},
+    {"name":"zero fee","outputQty":2,"salePrice":14,"feeBps":0,"materialCost":31,"netRevenue":28,"profit":-3,"breakEven":16},
+    {"name":"zero cost","outputQty":2,"salePrice":1,"feeBps":500,"materialCost":0,"netRevenue":2,"profit":2,"breakEven":0}
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "build": "1.60.1.71139",
+  "reference": "bbf0b653f8c14544e77d261fc2cb8b4606656b69",
+  "sha256": {
+    "recipes.json": "a58dbac8966b773f414e750110da58f80983972484256f78e66d3564b9440dd9",
+    "Item.csv": "0f3a75bdd765a2138181e771f68a93be8a0f5124468164c40615b1e664582744",
+    "ItemSparse.csv": "04ef3ef49aed8f98b0ffe357f980b08afd6e32b62ef592afe03e620ab95e6648",
+    "SkillLine.csv": "f3867d43ab42d1f5278e6e5028d0151bc06e4ef8e5cbd790a20df6ee57aa654d",
+    "SkillLineAbility.csv": "ecdc96fca011a72281802b0a10e6e36dbcc9c072c2dfae93b5ceaa9f31aa74e7",
+    "SpellName.csv": "02128e7f52b8741d2bd144f273cad5e29da384636096087f567db8734a939934",
+    "SpellReagents.csv": "be6e987755f7097348eb072073ae3175b3d56016f43f90615a081d33d6affff6",
+    "SpellEffect.csv": "970158fb0ea34695b1d59837a8a612d72b76592f941324372095e1566ea461f2",
+    "SpellMisc.csv": "f57f7cd3c95d829ae90fe450b8068545beece192a112693da4ce81ee29034690",
+    "SpellCastTimes.csv": "f94e1e3a3495d11af875fd7b007124fdd660a19ba626bc1de00a609da81f25d8",
+    "SpellCooldowns.csv": "8057a49fd5c0e627f31117be362f8a7ac55d822997ec4ef2dd8a0615da7b7542",
+    "SpellCategories.csv": "3581bb0723f3064f7cc986cd9f55eda45e19f0baf926ed8710b1a6918cd72887",
+    "ItemEffect.csv": "91cb8d9389de3088660965501c1ca720050abd48655e3369efb55565dcee5b99",
+    "ItemXItemEffect.csv": "34545365043a710f0fc9a312fc547dec0162ac5b9ee97d5c58be1ff918bb7fd8",
+    "Spell.csv": "cc8e495092e5030ccfc2719dd052948cb7e6debca79584260abd560582b855fc",
+    "SpellDuration.csv": "422876b9cca2c40fcc18346a0d914afc0001dded0ae3c450ad4505b8a6fbc765"
+  }
+}

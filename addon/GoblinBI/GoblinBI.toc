@@ -1,0 +1,14 @@
+## Interface: 16001
+## Title: Goblin BI
+## Notes: Crafting opportunities, reagent shopping and guarded auction purchases for WoW Forever.
+## Version: 0.1.0
+## Category-enUS: Auctions
+## SavedVariablesPerCharacter: GoblinBICharacter
+## OptionalDeps: Auctionator, Syndicator, Auctioneer
+Economics.lua
+Inventory.lua
+Profession.lua
+Market.lua
+AuctionHouse.lua
+UI.lua
+Core.lua

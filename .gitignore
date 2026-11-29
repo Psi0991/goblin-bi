@@ -1,0 +1,10 @@
+node_modules/
+src-tauri/target/
+src-tauri/gen/
+dist/
+.artifacts/
+.env
+.env.*
+!.env.example
+.taste-skill/
+web/public/assets/native/

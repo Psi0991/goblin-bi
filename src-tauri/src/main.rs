@@ -1,0 +1,29 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod market;
+
+fn main() {
+    let market =
+        market::Market::new().expect("Goblin BI could not initialize its market connection");
+    let mut args = std::env::args_os().skip(1);
+    if args.next().is_some_and(|flag| flag == "--import-blizzard") {
+        let Some(path) = args.next() else {
+            std::process::exit(2);
+        };
+        if let Err(err) = tauri::async_runtime::block_on(market.import_if_empty(&path)) {
+            eprintln!("{}", err.message);
+            std::process::exit(1);
+        }
+        return;
+    }
+    tauri::Builder::default()
+        .manage(market)
+        .invoke_handler(tauri::generate_handler![
+            market::credential_status,
+            market::save_credentials,
+            market::market_document,
+            market::demand_overview,
+        ])
+        .run(tauri::generate_context!())
+        .expect("Goblin BI could not start");
+}

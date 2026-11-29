@@ -1,0 +1,952 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import {
+  ArrowDownUp,
+  ArrowUpRight,
+  Backpack,
+  BookOpen,
+  ChartNoAxesCombined,
+  Check,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ClipboardList,
+  Coins,
+  Columns3,
+  Database,
+  Download,
+  FlaskConical,
+  Globe2,
+  Layers3,
+  LayoutDashboard,
+  Package,
+  RefreshCw,
+  Search,
+  Settings2,
+  SlidersHorizontal,
+  Timer,
+  TrendingUp,
+  Wallet,
+  X,
+} from 'lucide-react'
+import { items, professionIcons, recipes } from './data/catalog'
+import {
+  availableGold,
+  batch,
+  indexListings,
+  marketSupply,
+  percentiles,
+  production,
+  profitSensitivity,
+  scenario,
+  type Plan,
+  type Recipe,
+  type Settings,
+} from './engine/economics'
+import { allocate } from './engine/portfolio'
+import { download, parseConfig, readSettings } from './config'
+import { dateLabel, DaysOfSupply, IconTile, Modal, Money, Numeric, pct, Percentiles, Tip } from './components/Display'
+import { Curve } from './components/Curve'
+import {
+  Check as Toggle,
+  Inventory,
+  MarketForm,
+  readJson,
+  SettingsForm,
+  type FilterState,
+} from './features/Controls'
+import { Inspector } from './features/Inspector'
+import { ColumnPicker, RecipeColumnHeaders } from './features/ColumnControls'
+import { budgetOptions, columnLayoutVersion, columns, moveColumn, perCraftOptions, readRecipeColumns, type Column } from './features/recipeColumns'
+import { useMarket } from './features/useMarket'
+import { defaultFeeBps, isSnapshotStale, knownHouses, knownRulesets } from './providers/market'
+
+const allFilters: FilterState = { known: false, ready: false, profitable: false, priced: false }
+const professions = [...new Set(recipes.map((r) => r.profession))].sort()
+function loadView() {
+  try {
+    return JSON.parse(localStorage.getItem('goblin-bi/view/v1') ?? '{}') ?? {}
+  } catch {
+    return {}
+  }
+}
+const initial = readSettings(),
+  view = loadView()
+function App() {
+  const market = useMarket(),
+    snap = market.snapshot
+  const [s, set] = useState<Settings>(() => {
+      const saved = initial.settings
+      return saved.feeHouseId && saved.feeHouseId !== market.selection.auctionHouseId
+        ? { ...saved, feeBps: defaultFeeBps(market.selection.auctionHouseId) }
+        : saved
+    }),
+    [notice, report] = useState(initial.warning)
+  const [dialog, open] = useState(() =>
+      new URLSearchParams(location.search).get('setup') === 'blizzard' ? 'Market connection' : '',
+    ),
+    [screen, navigate] = useState('Terminal'),
+    [query, setQuery] = useState('')
+  const [profession, setProfession] = useState<string>(
+    professions.includes(view.profession) ? view.profession : 'Alchemy',
+  )
+  const [skillLimits, setSkillLimits] = useState<Record<string, number>>(() =>
+    Object.fromEntries(professions.flatMap((name) => {
+      const level = view.skillLimits?.[name]
+      return Number.isSafeInteger(level) && level >= 0 ? [[name, level]] : []
+    })),
+  )
+  const maxSkill = skillLimits[profession] ?? null
+  const changeSkill = (level: number | null) => {
+    setSkillLimits((old) => {
+      const next = { ...old }
+      if (level === null) delete next[profession]
+      else next[profession] = level
+      return next
+    })
+    setPage(0)
+  }
+  const [filter, setFilter] = useState<FilterState>(
+    () =>
+      Object.fromEntries(Object.keys(allFilters).map((k) => [k, view.filter?.[k] === true])) as FilterState,
+  )
+  const [withinBudget, setWithinBudget] = useState(view.withinBudget !== false)
+  const [layouts, setLayouts] = useState(() => readRecipeColumns(view))
+  const layout = withinBudget ? 'budget' : 'perCraft'
+  const columnOptions = withinBudget ? budgetOptions : perCraftOptions
+  const columnLabel = (key: Column) => withinBudget && key === 'sale' ? 'Batch sale value' : columns[key]
+  const cols = layouts[layout]
+  const compactSignals = cols.filter((key) => key === 'demand' || key === 'daysOfSupply' || key === 'curve')
+  const reorderColumns = (source: Column, target: Column) =>
+    setLayouts((old) => ({ ...old, [layout]: moveColumn(old[layout], source, target) }))
+  const [sort, setSort] = useState<Column>(withinBudget ? 'batch' : 'profit'),
+    [desc, setDesc] = useState(true),
+    [page, setPage] = useState(0),
+    [selectedId, select] = useState<number | null>(null)
+  const [optimized, setOptimized] = useState(false),
+    searchRef = useRef<HTMLInputElement>(null),
+    inspectRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        'goblin-bi/settings/v1',
+        JSON.stringify({ ...s, feeHouseId: market.selection.auctionHouseId }),
+      )
+    } catch {
+      report('Storage unavailable. Changes apply to this session.')
+    }
+  }, [s, market.selection.auctionHouseId])
+  useEffect(() => {
+    try {
+      localStorage.setItem('goblin-bi/view/v1', JSON.stringify({
+        filter, cols: layouts.perCraft, budgetCols: layouts.budget, columnVersion: columnLayoutVersion,
+        withinBudget, profession, skillLimits,
+      }))
+    } catch {
+      /* session only */
+    }
+  }, [filter, layouts, withinBudget, profession, skillLimits])
+  useEffect(() => {
+    if (!notice) return
+    const t = setTimeout(() => report(''), 6500)
+    return () => clearTimeout(t)
+  }, [notice])
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (
+        e.key === '/' &&
+        !dialog &&
+        screen === 'Terminal' &&
+        !['INPUT', 'SELECT', 'TEXTAREA'].includes((e.target as HTMLElement)?.tagName)
+      ) {
+        e.preventDefault()
+        searchRef.current?.focus()
+      }
+    }
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
+  }, [dialog, screen])
+  const book = useMemo(() => indexListings(snap?.listings ?? []), [snap])
+  const universe = useMemo(() => recipes.filter((r) => r.profession === profession &&
+    (maxSkill === null || (r.skill !== undefined && r.skill <= maxSkill))), [profession, maxSkill])
+  const rows = useMemo(
+    () =>
+      universe.map((r) => {
+        const curve = percentiles.map((p) => scenario(r, items, book, s, p))
+        const supply = marketSupply(book.get(r.outputId), snap?.demand?.[r.outputId])
+        return { r, curve, sc: curve[percentiles.indexOf(s.percentile)], supply }
+      }),
+    [universe, book, s, snap],
+  )
+  const ranked = useMemo(
+    () =>
+      [...rows].sort(
+        (a, b) => (b.sc.profit ?? -Infinity) - (a.sc.profit ?? -Infinity) || a.r.name.localeCompare(b.r.name),
+      ),
+    [rows],
+  )
+  const demandStale = !!snap?.demandAsOf && isSnapshotStale({ asOf: snap.demandAsOf })
+  const dailyEstimates = demandStale ? undefined : snap?.demand
+  const getPlan = useMemo(() => {
+    const cache = new Map<number, Plan>()
+    return (r: Recipe) => {
+      if (!cache.has(r.id)) cache.set(r.id, production(r, items, book, s, dailyEstimates?.[r.outputId]))
+      return cache.get(r.id)!
+    }
+  }, [book, s, dailyEstimates])
+  const funded = useMemo(() => ranked.filter(({ r }) => getPlan(r).recommended > 0), [ranked, getPlan])
+  const bestBatch = useMemo(() => funded.reduce<(typeof rows)[number] | undefined>((best, row) =>
+    !best || getPlan(row.r).bestProfit > getPlan(best.r).bestProfit ? row : best, undefined), [funded, getPlan])
+  const viewRows = useMemo(() => (withinBudget ? funded : ranked).map((row) => {
+    const crafts = withinBudget ? getPlan(row.r).recommended : 1
+    return {
+      ...row,
+      sensitivity: profitSensitivity(row.curve, crafts),
+      sensitivityLabel: withinBudget
+        ? 'Batch profit for ' + crafts + (crafts === 1 ? ' craft' : ' crafts')
+        : 'Profit per craft',
+    }
+  }), [funded, ranked, withinBudget, getPlan])
+  const metric = (row: (typeof viewRows)[number], key: Column): number | null => {
+    const { sc, r } = row
+    if (key === 'profit') return sc.profit
+    if (key === 'curve') {
+      const first = row.sensitivity[0].profit,
+        last = row.sensitivity[row.sensitivity.length - 1].profit
+      return first === null || last === null ? null : first - last
+    }
+    if (key === 'cooldown') return r.cooldownSeconds ?? 0
+    if (key === 'demand') return row.supply.demand ?? null
+    if (key === 'daysOfSupply') return row.supply.days
+    if (key === 'owned' || key === 'affordable') return getPlan(r)[key]
+    if (key === 'crafts') return getPlan(r).recommended
+    if (key === 'sale' && withinBudget) return getPlan(r).recommendedGross
+    if (key === 'purchases') {
+      const plan = getPlan(r)
+      return plan.points[plan.recommended - 1]?.cash ?? null
+    }
+    if (key === 'batch' || key === 'batchUnit') {
+      const plan = getPlan(r)
+      if (!plan.recommended) return null
+      return key === 'batch' ? plan.bestProfit : plan.bestProfit / plan.recommended
+    }
+    if (key === 'cash') return batch(r, items, book, s, 1).cash
+    return sc[key]
+  }
+  const filtered = viewRows
+    .filter(
+      ({ r, sc }) =>
+        r.name.toLowerCase().includes(query.toLowerCase()) &&
+        (!filter.known || s.known.includes(r.id)) &&
+        (!filter.ready ||
+          !(r.cooldownGroup || r.cooldownSeconds) ||
+          s.cooldowns[r.cooldownGroup ?? String(r.id)] !== 0) &&
+        (withinBudget || (
+          (!filter.priced || sc.profit !== null) &&
+          (!filter.profitable || (sc.profit !== null && sc.profit > 0)) &&
+          (!s.minProfit || (sc.profit !== null && sc.profit >= s.minProfit)) &&
+          (!s.minRoi || (sc.roi !== null && sc.roi * 100 >= s.minRoi))
+        )),
+    )
+    .sort((a, b) => {
+      const x = metric(a, sort),
+        y = metric(b, sort)
+      return x === null ? (y === null ? 0 : 1) : y === null ? -1 : desc ? y - x : x - y
+    })
+  const selected = filtered.find((x) => x.r.id === selectedId) ?? filtered[0]
+  const pages = Math.max(1, Math.ceil(filtered.length / 9)),
+    curPage = Math.min(page, pages - 1),
+    visible = filtered.slice(curPage * 9, curPage * 9 + 9)
+  const priced = rows.filter((x) => x.sc.profit !== null).length
+  const filterCount =
+    Number(filter.known) + Number(filter.ready) + (withinBudget ? 0 : Number(filter.profitable) + Number(filter.priced)) +
+    Number(s.minProfit > 0) + Number(s.minRoi > 0) + Number(maxSkill !== null)
+  const marketName =
+    knownHouses(market.selection.rulesetId).find((x) => x.id === market.selection.auctionHouseId)?.name ??
+    'AH ' + market.selection.auctionHouseId
+  const rule =
+    knownRulesets(market.selection.region).find((x) => x.id === market.selection.rulesetId)?.name ??
+    'Ruleset ' + market.selection.rulesetId
+  const source =
+    market.mode === 'fixture'
+      ? 'Development fixture'
+      : market.mode === 'import'
+        ? 'Imported snapshot'
+        : 'Blizzard API'
+  const liveCounts = useMemo(() => {
+    if (snap?.source !== 'blizzard') return null
+    const commodities = snap.listings.reduce((count, row) => count + Number(row.commodity), 0)
+    return { ordinary: snap.listings.length - commodities, commodities }
+  }, [snap])
+  const portfolio = useMemo(
+    () =>
+      optimized && screen === 'Planner'
+        ? allocate(
+            ranked
+              .filter((x) => !filter.known || s.known.includes(x.r.id))
+              .map((x) => x.r),
+            items,
+            book,
+            s,
+            dailyEstimates,
+          )
+        : [],
+    [ranked, book, s, dailyEstimates, optimized, screen, filter.known],
+  )
+  const plannedCash = portfolio.reduce((total, row) => total + row.cash, 0)
+  const changeView = (budget: boolean) => {
+    setWithinBudget(budget)
+    setSort(budget ? 'batch' : 'profit')
+    setDesc(true)
+    setPage(0)
+  }
+  const changeSort = (key: Column) => {
+    if (key === sort) setDesc(!desc)
+    else {
+      setSort(key)
+      setDesc(key !== 'cash' && key !== 'cost' && key !== 'purchases' && key !== 'daysOfSupply')
+    }
+    setPage(0)
+  }
+  const pick = (id: number) => {
+    select(id)
+    if (window.innerWidth < 1050)
+      requestAnimationFrame(() => inspectRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
+  }
+  const cell = (row: (typeof viewRows)[number], key: Column) => {
+    if (key === 'daysOfSupply') return <DaysOfSupply supply={row.supply} stale={demandStale} />
+    if (key === 'curve') return (
+      <Curve values={row.sensitivity.map((v) => v.profit)} labels={row.sensitivity.map((v) => 'P' + v.p)}
+        name={row.sensitivityLabel} mini />
+    )
+    const val = metric(row, key)
+    if (key === 'roi')
+      return <span className={val === null ? 'unknown' : val < 0 ? 'negative' : 'positive'}>{pct(val)}</span>
+    if (key === 'demand')
+      return val == null ? <span className="unknown">Unknown</span> : (
+        <span title={'Estimated house-wide sales in 24 hours, observed ' + dateLabel(snap?.demandAsOf ?? null)}>
+          {val.toLocaleString()}{demandStale ? ' (stale)' : ''}
+        </span>
+      )
+    if (['affordable', 'owned', 'crafts'].includes(key)) return val ?? <span className="unknown">—</span>
+    if (key === 'cooldown')
+      return val ? (
+        <span>
+          <Timer size={12} /> {Math.round(val / 60)}m
+        </span>
+      ) : (
+        '—'
+      )
+    return <Money value={val} positive={['profit', 'perMinute', 'perSlot', 'batch', 'batchUnit'].includes(key)} />
+  }
+  return (
+    <>
+      <header className="topbar">
+        <div className="top-inner">
+          <button className="brand" onClick={() => navigate('Terminal')}>
+            <img src="/mark.svg" alt="" />
+            <span>
+              Goblin <b>BI</b>
+            </span>
+          </button>
+          <nav aria-label="Workspace">
+            {(
+              [
+                ['Terminal', LayoutDashboard],
+                ['Planner', Layers3],
+                ['Inventory', Backpack],
+              ] as const
+            ).map(([label, Icon]) => (
+              <button
+                key={label}
+                className={screen === label ? 'nav-active' : ''}
+                onClick={() => navigate(label)}
+              >
+                <Icon size={16} />
+                {label}
+              </button>
+            ))}
+          </nav>
+          <div className="head-tools">
+            <button className="source-chip" onClick={() => open('Market connection')}>
+              <i />
+              {source}
+            </button>
+            <button className="icon-button" onClick={() => open('Settings')} aria-label="Settings">
+              <Settings2 size={18} />
+            </button>
+          </div>
+        </div>
+      </header>
+      <main>
+        <section className="hero">
+          <div className="hero-art" />
+          <div className="hero-content">
+            <div className="eyebrow">
+              <span className="diamond" />
+              World of Warcraft <span className="slash">/</span> Forever
+            </div>
+            <h1>
+              {screen === 'Terminal'
+                ? 'Crafting terminal'
+                : screen === 'Planner'
+                  ? 'Production planner'
+                  : 'Inventory ledger'}
+            </h1>
+            <p>
+              {screen === 'Terminal'
+                ? 'Find the most profitable crafts for your capital and materials.'
+                : screen === 'Planner'
+                  ? 'Allocate gold, materials, and crafting time across recipes.'
+                  : 'Manage the materials available to your production plans.'}
+            </p>
+          </div>
+        </section>
+        <div className="context-bar">
+          <div className="context-left">
+            <button className="market-select" onClick={() => open('Market connection')}>
+              <Globe2 size={15} />
+              {market.selection.region.toUpperCase()} <i>/</i> {rule} <i>/</i> {marketName}
+              <ChevronDown size={13} />
+            </button>
+            <span className="context-divider" />
+            <label className="profession">
+              <img alt="" width="17" height="17" src={professionIcons[profession]} />
+              <select
+                aria-label="Profession"
+                value={profession}
+                onChange={(e) => {
+                  setProfession(e.target.value)
+                  setPage(0)
+                  select(null)
+                }}
+              >
+                {professions.map((v) => (
+                  <option key={v}>{v}</option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <div className="context-right">
+            <span title={'Refreshed ' + dateLabel(market.refreshed)} className="snapshot-date">
+              Snapshot · {dateLabel(snap?.asOf ?? null)}
+            </span>
+            <button
+              onClick={() => (market.imported ? open('Market connection') : market.refresh())}
+              disabled={market.loading}
+            >
+              <RefreshCw size={14} className={market.loading ? 'spin' : ''} />
+              {market.loading ? 'Loading…' : 'Refresh'}
+            </button>
+          </div>
+        </div>
+        {market.error && (
+          <div className="notice error" role="alert">
+            {market.error} {snap ? 'Showing the last successful snapshot.' : ''}
+            <button onClick={() => open('Market connection')}>Market connection</button>
+          </div>
+        )}
+        {liveCounts && !market.loading && !market.error && (
+          <p className="live-receipt" role="status">
+            Blizzard refresh complete · {liveCounts.ordinary.toLocaleString()} ordinary auctions ·{' '}
+            {liveCounts.commodities.toLocaleString()} commodity listings · Received{' '}
+            {dateLabel(market.refreshed)}
+          </p>
+        )}
+        {snap && snap.source !== 'fixture' && isSnapshotStale(snap) && (
+          <div className="notice">
+            Snapshot timestamp is stale or unknown. Check the market before buying.
+          </div>
+        )}
+        {s.useBank &&
+          Object.values(s.inventory).some((h) => h.bank > 0) &&
+          (!s.bankAsOf || Date.now() - Date.parse(s.bankAsOf) > 86400000) && (
+            <div className="notice">
+              Plans include bank counts with a stale or unknown verification time.{' '}
+              <button onClick={() => navigate('Inventory')}>Review inventory</button>
+            </div>
+          )}
+        {screen === 'Terminal' && (
+          <>
+            <section className="metrics">
+              <button className="metric" onClick={() => open('Settings')}>
+                <span className="metric-label">
+                  <Wallet />
+                  Available capital
+                  <Settings2 className="metric-edit" />
+                </span>
+                <strong className="gold">
+                  <Money value={availableGold(s)} />
+                </strong>
+                <small>{s.reserve ? 'After gold reserve' : 'Available for crafting'}</small>
+              </button>
+              <div className="metric">
+                <span className="metric-label">
+                  <BookOpen />
+                  Recipes analyzed
+                </span>
+                <strong>
+                  {priced}
+                  <em> / {rows.length}</em>
+                </strong>
+                <small>{maxSkill === null ? profession : profession + ' ≤ ' + maxSkill} recipes with prices</small>
+              </div>
+              <div className="metric">
+                <span className="metric-label">
+                  <TrendingUp />
+                  {withinBudget ? 'Fundable recipes' : 'Profitable recipes'}
+                </span>
+                <strong className="positive">{withinBudget ? funded.length : rows.filter((x) => x.sc.profit !== null && x.sc.profit > 0).length}</strong>
+                <small>{withinBudget ? 'With a profitable batch you can fund' : 'At P' + s.percentile + ' material prices'}</small>
+              </div>
+              <div className="metric">
+                <span className="metric-label">
+                  <Coins />
+                  {withinBudget ? 'Best batch profit' : 'Best profit / craft'}
+                </span>
+                <strong className="positive">
+                  <Money value={withinBudget ? bestBatch && getPlan(bestBatch.r).bestProfit : ranked[0]?.sc.profit} positive />
+                </strong>
+                <small>{withinBudget ? (bestBatch ? bestBatch.r.name + ' × ' + getPlan(bestBatch.r).recommended : 'No fundable batch')
+                  : (ranked[0]?.sc.profit != null ? ranked[0].r.name : 'No priced recipes')}</small>
+              </div>
+            </section>
+            <div className="terminal-grid">
+              <section className="opportunities panel">
+                <div className="table-title">
+                  <div>
+                    <div className="panel-kicker">
+                      <ChartNoAxesCombined size={15} />
+                      Market analysis
+                    </div>
+                    <h2>Crafting opportunities</h2>
+                  </div>
+                  <button
+                    className="columns-button"
+                    onClick={() => open('Table columns')}
+                  >
+                    <Columns3 size={17} />
+                    Columns
+                  </button>
+                </div>
+                <div className="table-tools">
+                  <label className="search">
+                    <Search size={15} />
+                    <input
+                      ref={searchRef}
+                      aria-label="Search recipes"
+                      placeholder="Search recipes…"
+                      value={query}
+                      onChange={(e) => {
+                        setQuery(e.target.value)
+                        setPage(0)
+                      }}
+                    />
+                    {query ? (
+                      <button
+                        aria-label="Clear search"
+                        onClick={() => {
+                          setQuery('')
+                          setPage(0)
+                        }}
+                      >
+                        <X size={12} />
+                      </button>
+                    ) : (
+                      <kbd>/</kbd>
+                    )}
+                  </label>
+                  <button className={filterCount ? 'on' : ''} onClick={() => open('Recipe filters')}>
+                    <SlidersHorizontal size={14} />
+                    Filters{filterCount ? ' · ' + filterCount : ''}
+                  </button>
+                </div>
+                <div className="scenario-bar">
+                  <div className="segments" role="group" aria-label="Recipe view">
+                    {(['Per craft', 'Within budget'] as const).map((label) => {
+                      const budget = label === 'Within budget'
+                      return <button key={label} className={budget === withinBudget ? 'active' : ''}
+                        aria-pressed={budget === withinBudget} onClick={() => changeView(budget)}>{label}</button>
+                    })}
+                  </div>
+                  {maxSkill !== null && <button className="skill-limit" onClick={() => open('Recipe filters')}>Skill ≤ {maxSkill}</button>}
+                  {withinBudget ? <button className="budget-amount" onClick={() => open('Settings')}>
+                    <Wallet size={13} /> <Money value={availableGold(s)} /> spendable
+                  </button> : <Percentiles p={s.percentile} change={(p) => set((v) => ({ ...v, percentile: p }))} />}
+                </div>
+                <div className="scroll-x">
+                  <table className="recipe-table">
+                    <RecipeColumnHeaders order={cols} label={columnLabel} onMove={reorderColumns}
+                      sort={sort} descending={desc} onSort={changeSort} />
+                    <tbody>
+                      {visible.map((row) => (
+                        <tr
+                          key={row.r.id}
+                          className={selected?.r.id === row.r.id ? 'current' : ''}
+                          onClick={() => pick(row.r.id)}
+                        >
+                          <td>
+                            <div className="row-product">
+                              <Tip
+                                item={items[row.r.outputId]}
+                                book={book}
+                                demand={snap?.demand?.[row.r.outputId]}
+                                recipes={recipes}
+                              >
+                                <IconTile item={items[row.r.outputId]} />
+                              </Tip>
+                              <div>
+                                <button
+                                  className="recipe-select"
+                                  onClick={(e) => {
+                                    e.stopPropagation()
+                                    pick(row.r.id)
+                                  }}
+                                >
+                                  {row.r.name}
+                                </button>
+                                <small>
+                                  {row.r.profession}
+                                  {row.r.skill !== undefined ? ' · Skill ' + row.r.skill : ''}
+                                  {row.r.cooldownSeconds ? ' · Cooldown' : ''}
+                                </small>
+                              </div>
+                            </div>
+                            {compactSignals.length > 0 && (
+                              <div className="row-signals">
+                                {compactSignals.map((key) => (
+                                  <span key={key}>{columns[key]}{key === 'curve' ? cell(row, key) : <b>{cell(row, key)}</b>}</span>
+                                ))}
+                              </div>
+                            )}
+                          </td>
+                          {cols.map((key) => (
+                            <td key={key} data-column={key}>{cell(row, key)}</td>
+                          ))}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                {!visible.length && (
+                  <div className="empty">
+                    <Search />
+                    <strong>{withinBudget && !funded.length && !filterCount && snap ? 'No profitable batch fits your limits' : 'No matching recipes'}</strong>
+                    {withinBudget && !funded.length && !filterCount && snap ? (
+                      <div className="tool-row">
+                        <button onClick={() => open('Settings')}>Edit capital & limits</button>
+                        <button onClick={() => changeView(false)}>Browse all recipes</button>
+                      </div>
+                    ) : (
+                    <button
+                      onClick={() => {
+                        setFilter(allFilters)
+                        changeSkill(null)
+                        setQuery('')
+                        set((v) => ({ ...v, minProfit: 0, minRoi: 0 }))
+                        setPage(0)
+                      }}
+                    >
+                      Clear filters
+                    </button>
+                    )}
+                  </div>
+                )}
+                <div className="pagination">
+                  <span>
+                    {filtered.length ? curPage * 9 + 1 : 0}–{Math.min((curPage + 1) * 9, filtered.length)} of{' '}
+                    {filtered.length} recipes
+                  </span>
+                  <button aria-label="Previous page" disabled={!curPage} onClick={() => setPage(curPage - 1)}>
+                    <ChevronLeft size={15} />
+                  </button>
+                  <b>
+                    {curPage + 1} / {pages}
+                  </b>
+                  <button
+                    aria-label="Next page"
+                    disabled={curPage >= pages - 1}
+                    onClick={() => setPage(curPage + 1)}
+                  >
+                    <ChevronRight size={15} />
+                  </button>
+                </div>
+                <div className="table-foot">
+                  <span>
+                    <i className="status-dot" /> {source}
+                  </span>
+                  <span>AH fee {s.feeBps / 100}%</span>
+                </div>
+                {withinBudget && <p className="budget-note">
+                  Each recipe uses the same available gold. <button onClick={() => navigate('Planner')}>Plan multiple recipes</button>
+                </p>}
+              </section>
+              <div ref={inspectRef}>
+                {selected && snap ? (
+                  <Inspector
+                    key={selected.r.id}
+                    r={selected.r}
+                    curve={selected.curve}
+                    sensitivity={selected.sensitivity}
+                    sensitivityLabel={selected.sensitivityLabel}
+                    plan={getPlan(selected.r)}
+                    book={book}
+                    s={s}
+                    set={set}
+                    snapshot={snap}
+                    supply={selected.supply}
+                    demandStale={demandStale}
+                    withinBudget={withinBudget}
+                    report={report}
+                  />
+                ) : (
+                  <div className="panel empty">
+                    <FlaskConical />
+                    Select a priced snapshot and recipe to inspect.
+                  </div>
+                )}
+              </div>
+            </div>
+          </>
+        )}
+        {screen === 'Inventory' && (
+          <section className="page-panel panel">
+            <div className="panel-kicker">
+              <Package size={15} />
+              Character resources
+            </div>
+            <h2>Materials & finished goods</h2>
+            <Inventory s={s} set={set} report={report} />
+          </section>
+        )}
+        {screen === 'Planner' && (
+          <section className="page-panel panel">
+            <div className="panel-kicker">
+              <Layers3 size={15} />
+              Production
+            </div>
+            <h2>Shared-resource plan</h2>
+            <p className="hint">
+              Allocate your available capital in descending profit-per-craft order. Expected sales proceeds
+              become available after the batch sells.
+            </p>
+            <div className="tool-row">
+              <button className="gold-button" disabled={!snap} onClick={() => setOptimized(true)}>
+                <ClipboardList size={15} />
+                {optimized ? 'Recalculate plan' : 'Generate plan'}
+              </button>
+              <button onClick={() => open('Settings')}>
+                <Settings2 size={15} />
+                Constraints
+              </button>
+              <button onClick={() => open('Recipe filters')}>
+                <SlidersHorizontal size={15} />{maxSkill === null ? 'Skill & filters' : profession + ' skill ≤ ' + maxSkill}
+              </button>
+            </div>
+            {optimized && (
+              <>
+                <div className="plan-summary">
+                  <span>
+                    Spendable gold <Money value={availableGold(s)} />
+                  </span>
+                  <span>
+                    Purchases <Money value={plannedCash} />
+                  </span>
+                  <span>
+                    Unallocated gold <Money value={availableGold(s) - plannedCash} />
+                  </span>
+                  <span>
+                    Estimated profit <Money value={portfolio.reduce((v, x) => v + x.profit, 0)} positive />
+                  </span>
+                </div>
+                <table className="inventory-table">
+                  <thead>
+                    <tr>
+                      <th>Recipe</th>
+                      <th>Crafts</th>
+                      <th>Cash required</th>
+                      <th>Est. profit</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {portfolio.map((x) => (
+                      <tr key={x.recipe.id}>
+                        <td>
+                          <button
+                            className="item-name"
+                            onClick={() => {
+                              changeView(false)
+                              setQuery(x.recipe.name)
+                              select(x.recipe.id)
+                              setPage(0)
+                              navigate('Terminal')
+                            }}
+                          >
+                            <IconTile item={items[x.recipe.outputId]} />
+                            {x.recipe.name}
+                            <ArrowUpRight size={12} />
+                          </button>
+                        </td>
+                        <td>{x.count}</td>
+                        <td>
+                          <Money value={x.cash} />
+                        </td>
+                        <td>
+                          <Money value={x.profit} positive />
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                {!portfolio.length && (
+                  <p className="empty">No feasible profitable batch under these constraints.</p>
+                )}
+              </>
+            )}
+          </section>
+        )}
+        <footer>
+          <span>
+            <img src="/mark.svg" alt="" />
+            Goblin BI
+          </span>
+          <span>World of Warcraft Forever · {source}</span>
+        </footer>
+      </main>
+      {dialog && (
+        <Modal title={dialog} close={() => open('')}>
+          {notice && (
+            <p className="notice" role="status">
+              {notice}
+            </p>
+          )}
+          {dialog === 'Settings' && (
+            <>
+              <SettingsForm s={s} set={set} />
+              <div className="tool-row settings-export">
+                <button onClick={() => download('goblin-settings.json', s)}>
+                  <Download size={14} />
+                  Export settings
+                </button>
+                <label className="button file">
+                  <Database size={14} />
+                  Import settings
+                  <input
+                    type="file"
+                    accept=".json"
+                    onChange={(e) => readJson(e, (v) => set(parseConfig(v)), report)}
+                  />
+                </label>
+              </div>
+            </>
+          )}
+          {dialog === 'Market connection' && (
+            <MarketForm
+              selection={market.selection}
+              source={market.mode}
+              snapshot={snap}
+              refreshTime={market.refreshed}
+              report={report}
+              onImport={(v) => {
+                const imported = market.importFile(v)
+                set((old) => ({ ...old, feeBps: defaultFeeBps(imported.auctionHouseId) }))
+                open('')
+              }}
+              onApply={(sel, mode) => {
+                if (sel.auctionHouseId !== market.selection.auctionHouseId)
+                  set((old) => ({ ...old, feeBps: defaultFeeBps(sel.auctionHouseId) }))
+                market.apply(sel, mode)
+                open('')
+              }}
+            />
+          )}
+          {dialog === 'Recipe filters' && (
+            <div className="form-stack">
+              <Numeric label={'Maximum ' + profession + ' skill level'} value={maxSkill} nullable onChange={changeSkill} />
+              <p className="hint">A cap includes recipes with a known requirement at or below your skill. Leave blank to include all recipes.</p>
+              {(
+                Object.entries({
+                  priced: 'With complete pricing',
+                  profitable: 'Profitable recipes only',
+                  known: 'Known recipes only',
+                  ready: 'Cooldown available',
+                }) as [keyof FilterState, string][]
+              ).filter(([k]) => (!withinBudget && screen !== 'Planner') || k === 'known' || k === 'ready').map(([k, label]) => (
+                <Toggle
+                  key={k}
+                  checked={filter[k]}
+                  onChange={(v) => {
+                    setFilter((old) => ({ ...old, [k]: v }))
+                    setPage(0)
+                  }}
+                >
+                  {label}
+                </Toggle>
+              ))}
+              <div className="field-grid">
+                <Numeric
+                  label="Minimum profit (gold / craft)"
+                  value={s.minProfit / 10000}
+                  step={0.0001}
+                  onChange={(v) => set((old) => ({ ...old, minProfit: Math.round(v! * 10000) }))}
+                />
+                <Numeric
+                  label="Minimum ROI (%)"
+                  value={s.minRoi}
+                  step={0.1}
+                  onChange={(v) => set((old) => ({ ...old, minRoi: v ?? 0 }))}
+                />
+              </div>
+              <button className="gold-button" onClick={() => open('')}>
+                {screen === 'Planner' ? 'Done' : 'Show ' + filtered.length + ' recipes'}
+              </button>
+            </div>
+          )}
+          {dialog === 'Table columns' && (
+            <div className="form-stack">
+              <ColumnPicker order={cols} options={columnOptions} label={columnLabel} onMove={reorderColumns}
+                onToggle={(key, checked) => setLayouts((old) => {
+                  const current = old[layout]
+                  if (!checked && current.length === 1) return old
+                  return { ...old, [layout]: checked ? [...current, key] : current.filter((x) => x !== key) }
+                })} />
+              <label className="field">
+                Sort recipes by
+                <select
+                  value={sort}
+                  onChange={(e) => {
+                    setSort(e.target.value as Column)
+                    setDesc(true)
+                    setPage(0)
+                  }}
+                >
+                  {columnOptions.map((k) => (
+                    <option value={k} key={k}>
+                      {columnLabel(k)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <button onClick={() => setDesc(!desc)}>
+                <ArrowDownUp size={14} />
+                {desc ? 'Descending' : 'Ascending'}
+              </button>
+              <button className="gold-button" onClick={() => open('')}>
+                <Check size={15} />
+                Done
+              </button>
+            </div>
+          )}
+        </Modal>
+      )}
+      {notice && !dialog && (
+        <div role="status" className="toast">
+          {notice}
+          <button aria-label="Dismiss message" onClick={() => report('')}>
+            <X size={14} />
+          </button>
+        </div>
+      )}
+    </>
+  )
+}
+export default App
