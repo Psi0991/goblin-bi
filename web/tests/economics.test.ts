@@ -8,6 +8,7 @@ import {
   defaults,
   emptyHolding,
   indexListings,
+  listedSaleValue,
   marketSupply,
   netRevenue,
   percentiles,
@@ -92,6 +93,21 @@ test('percentile rank weights units and uses the lower rank on an exact boundary
     [1, 2, 2, 2, 2],
   )
   assert.equal(weightedPrice([], 50), null)
+})
+test('sale comparisons use output asks weighted by units, scaled to the full planned output', () => {
+  const output = indexListings([
+    commodity(7, 5, 67), commodity(7, 25, 23), commodity(7, 1, 7),
+    commodity(7, 25, 37), commodity(7, 24, 11), commodity(7, 20, 51),
+  ]).get(7)
+  const ranks = [undefined, 25, 50, 75, 95] as const
+  assert.deepEqual(ranks.map(p => listedSaleValue(output, 1, p)), [7, 11, 23, 37, 51])
+  const units = 4 * 3 // Four crafts yielding three items each
+  assert.deepEqual(ranks.map(p => listedSaleValue(output, units, p)), [84, 132, 276, 444, 612])
+  for (const p of ranks) {
+    assert.equal(listedSaleValue(undefined, units, p), null)
+    assert.equal(listedSaleValue([], units, p), null)
+    assert.equal(listedSaleValue(output, Number.MAX_SAFE_INTEGER, p), null)
+  }
 })
 test('multiple outputs, thresholds, exact fees and independent sale assumptions', () => {
   const sc = scenario(recipe, items, book, cfg({ minProfit: 25, minRoi: 100 }), 50)

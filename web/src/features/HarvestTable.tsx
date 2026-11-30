@@ -4,6 +4,7 @@ import { recipes, type Harvest } from '../data/catalog'
 import { netRevenue, type Book } from '../engine/economics'
 import type { MarketSnapshot } from '../providers/snapshot'
 import { DaysOfSupply, IconTile, Money, Numeric, Tip } from '../components/Display'
+import { SalePrices } from '../components/SalePrices'
 import { harvestRows, type HarvestSort } from './harvestMarket'
 
 interface Props {
@@ -20,7 +21,7 @@ interface Props {
 
 const pageSize = 12
 const labels: Record<HarvestSort, string> = {
-  name: 'Material', price: 'Lowest / unit', listed: 'Units listed', demand: 'Est. units/day', days: 'Days of supply',
+  name: 'Material', price: 'Sale price / unit', listed: 'Units listed', demand: 'Est. units/day', days: 'Days of supply',
 }
 
 function sourceLabel(source: Harvest['sources'][number]) {
@@ -73,19 +74,20 @@ export function HarvestTable({ profession, entries, book, snapshot, feeBps, dema
         onChange={e => { setIncludeUnranked(e.target.checked); setPage(0) }} /> Include variable or unknown skill</label>}
       <button onClick={() => changeSkill(null)}>Clear skill limit</button></div>}
     <div className="scroll-x"><table className="harvest-table">
-      <thead><tr>{sortHeader('name')}<th scope="col">{disenchant ? 'Gear to disenchant' : 'Gathered from'}</th>
+      <thead><tr>{sortHeader('name')}
         {sortHeader('price')}<th scope="col" title={'After the ' + feeBps / 100 + '% auction fee'}>Net / unit</th>
+        <th scope="col" className="harvest-source">{disenchant ? 'Gear to disenchant' : 'Gathered from'}</th>
         {sortHeader('listed')}{sortHeader('demand')}{sortHeader('days')}</tr></thead>
       <tbody>{rows.slice(current * pageSize, (current + 1) * pageSize).map(row =>
         <tr key={row.item.id}>
           <td><Tip item={row.item} book={book} demand={row.demand} recipes={recipes}>
             <span className="harvest-item"><IconTile item={row.item} /><span>{row.item.name}<small>{row.category}</small></span></span>
           </Tip></td>
-          <td>{row.sources.length === 1 ? sourceLabel(row.sources[0]) : <details>
+          <td><SalePrices listings={book.get(row.item.id)} /></td><td><Money value={row.price === null ? null : netRevenue(row.price, feeBps)} /></td>
+          <td className="harvest-source">{row.sources.length === 1 ? sourceLabel(row.sources[0]) : <details>
             <summary>{sourceLabel(row.sources[0])} <span>+{row.sources.length - 1} more</span></summary>
             <ul>{row.sources.slice(1).map(s => <li key={s.name}>{sourceLabel(s)}</li>)}</ul>
           </details>}</td>
-          <td><Money value={row.price} /></td><td><Money value={row.price === null ? null : netRevenue(row.price, feeBps)} /></td>
           <td>{snapshot ? row.listed.toLocaleString() : '—'}</td>
           <td>{row.demand === undefined ? 'Unknown' : row.demand.toLocaleString() + (demandStale ? ' (stale)' : '')}</td>
           <td><DaysOfSupply supply={row} stale={demandStale} /></td>

@@ -123,6 +123,8 @@ export function Tip({
     <span
       ref={ref}
       className="tip-host"
+      role="group"
+      aria-label={item.name}
       tabIndex={0}
       aria-describedby={open ? id : undefined}
       onFocus={show}

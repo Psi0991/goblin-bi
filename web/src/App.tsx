@@ -33,6 +33,7 @@ import {
   availableGold,
   batch,
   indexListings,
+  listedSaleValue,
   marketSupply,
   percentiles,
   production,
@@ -46,6 +47,7 @@ import { allocate } from './engine/portfolio'
 import { download, parseConfig, readSettings } from './config'
 import { dateLabel, DaysOfSupply, IconTile, Modal, Money, Numeric, pct, Percentiles, Tip } from './components/Display'
 import { Curve } from './components/Curve'
+import { SalePrices } from './components/SalePrices'
 import {
   Check as Toggle,
   Inventory,
@@ -207,6 +209,7 @@ function App() {
     const crafts = withinBudget ? getPlan(row.r).recommended : 1
     return {
       ...row,
+      saleUnits: withinBudget ? crafts * row.r.outputQty : 1,
       sensitivity: profitSensitivity(row.curve, crafts),
       sensitivityLabel: withinBudget
         ? 'Batch profit for ' + crafts + (crafts === 1 ? ' craft' : ' crafts')
@@ -226,7 +229,7 @@ function App() {
     if (key === 'daysOfSupply') return row.supply.days
     if (key === 'owned' || key === 'affordable') return getPlan(r)[key]
     if (key === 'crafts') return getPlan(r).recommended
-    if (key === 'sale' && withinBudget) return getPlan(r).recommendedGross
+    if (key === 'sale') return listedSaleValue(book.get(r.outputId), row.saleUnits)
     if (key === 'purchases') {
       const plan = getPlan(r)
       return plan.points[plan.recommended - 1]?.cash ?? null
@@ -320,6 +323,8 @@ function App() {
       requestAnimationFrame(() => inspectRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
   }
   const cell = (row: (typeof viewRows)[number], key: Column) => {
+    if (key === 'sale') return <SalePrices listings={book.get(row.r.outputId)} units={row.saleUnits}
+      planValue={s.saleMode === 'lowest' ? undefined : withinBudget ? getPlan(row.r).recommendedGross : row.sc.sale} />
     if (key === 'daysOfSupply') return <DaysOfSupply supply={row.supply} stale={demandStale} />
     if (key === 'curve') return (
       <Curve values={row.sensitivity.map((v) => v.profit)} labels={row.sensitivity.map((v) => 'P' + v.p)}

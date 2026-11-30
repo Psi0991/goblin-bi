@@ -13,6 +13,7 @@ import {
 import { items, recipes } from '../data/catalog'
 import { amount, dateLabel, DaysOfSupply, IconTile, Money, Numeric, pct, Tip, vendorPrice } from '../components/Display'
 import { Curve } from '../components/Curve'
+import { SalePrices } from '../components/SalePrices'
 import {
   availableGold,
   batch,
@@ -229,9 +230,9 @@ export function Inspector({
               <span>Material cost</span>
               <Money value={sc.cost} />
             </div>
-            <div className="line-item">
+            <div className="line-item sale-price-line">
               <span>Unit sale price</span>
-              <Money value={sc.sale} />
+              <SalePrices listings={rows} planValue={s.saleMode === 'lowest' ? undefined : sc.sale} />
             </div>
           </div>
           <div className="inspect-block">

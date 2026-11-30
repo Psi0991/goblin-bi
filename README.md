@@ -48,6 +48,8 @@ For live prices, open **Market connection → Live Blizzard API** on localhost. 
 
 The engine in `web/src/engine` accepts a recipe, item records, a sorted listing book and configuration. Its functions operate independently of the UI and network.
 
+**Sale price** shows the lowest ask and the P25, P50, P75 and P95 asking prices for the output in the selected auction house. Each listed unit counts toward the percentiles. **Batch sale value** multiplies each of those prices by the planned number of finished items. A custom or percentile-based planning assumption appears as **Plan price**.
+
 - **Scenarios** use quantity-weighted nearest-rank unit prices for each reagent, capped at the available vendor unit price. A combined P25 bill means buying each ingredient at its own P25 price. Its rank does not measure the probability of earning that profit.
 - **Revenue** uses the guaranteed output quantity. Each craft’s output is valued as one successful sale lot, with the fee rounded down in copper. Profit equals net revenue less consumed material value. ROI divides by economic cost and margin divides by gross revenue. Break-even is the smallest integer unit sale price covering that cost after rounding. Relisting, failed deposits, reputation discounts and random extra yield are excluded.
 - **Order-book purchases** minimize the immediate copper needed to cover the shortage. Commodity quantities are divisible. Ordinary auctions use their exact lot buyouts. A bounded quantity search compares whole-lot combinations with commodity orders and full vendor packs. Surplus units remain inventory. A batch charges consumed units their proportional share of the purchase, rounded to copper.

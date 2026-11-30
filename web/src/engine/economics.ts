@@ -124,6 +124,12 @@ export function weightedPrice(sorted: Listing[], p: number): number | null {
   }
   return null
 }
+// Gross value of the output at a single asking price, before fees.
+export function listedSaleValue(listings: Listing[] | undefined, units = 1, percentile?: Percentile) {
+  if (!listings?.length) return null
+  const unitPrice = percentile === undefined ? listings[0].unitPrice : weightedPrice(listings, percentile)
+  return unitPrice === null ? null : exactCopper(unitPrice * units)
+}
 export function cheapest(a: number | null | undefined, b: number | null | undefined) {
   if (a == null) return b ?? null
   return b == null ? a : Math.min(a, b)
