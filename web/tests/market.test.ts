@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createMarketHandler } from '../../api/handler'
-import { normalizeListings } from '../../api/blizzard'
+import { createBlizzardReader, normalizeListings } from '../../api/blizzard'
 import { readDemand } from '../../api/demand'
 import {
   DEFAULT_MARKET,
@@ -154,6 +154,27 @@ test('discovery handles the alternate house index and keeps only the selected ru
   assert.deepEqual(await (await handler(rules)).json(), [{ id: 2, name: 'Normal' }])
   assert.deepEqual(await (await handler(houses)).json(), [{ id: 111, name: 'Alliance' }])
   assert.ok(paths.includes('/data/wow/ruleset/2/auctions/index'))
+})
+test('live discovery accepts unnamed ruleset references and uses labels only for supported IDs', async () => {
+  const reader = createBlizzardReader(async () => ({
+    data: { rulesets: [
+      { key: { href: 'https://us.api.blizzard.com/data/wow/ruleset/1?namespace=dynamic-forever-us' }, id: 1 },
+      { id: 15 }, { id: 999 }, { id: 2, name: { en_US: 'Live Normal' } }, { id: 3 },
+    ] },
+    modified: null,
+  }))
+  assert.deepEqual(await reader.rulesets('us'), [
+    { id: 1, name: 'PvP' }, { id: 15, name: 'Roleplay PvP' },
+    { id: 2, name: 'Live Normal' }, { id: 3, name: 'Roleplay' },
+  ])
+  assert.deepEqual(await reader.rulesets('kr'), [{ id: 1, name: 'PvP' }, { id: 2, name: 'Live Normal' }])
+})
+test('malformed discovery documents identify the failed list', async () => {
+  const reader = createBlizzardReader(async () => ({
+    data: { rulesets: [{ id: '2' }], auctions: {} }, modified: null,
+  }))
+  await assert.rejects(reader.rulesets('us'), /ruleset list/i)
+  await assert.rejects(reader.houses('us', 2), /auction.house list/i)
 })
 test('rate limits carry Retry-After and prevent immediate retries', async () => {
   let attempts = 0

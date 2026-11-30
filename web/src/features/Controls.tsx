@@ -320,27 +320,29 @@ export function MarketForm({
   }, [])
   const [rules, setRules] = useState(knownRulesets(draft.region)),
     [houses, setHouses] = useState(knownHouses(draft.rulesetId)),
-    [discovery, setDiscovery] = useState('')
+    [rulesError, setRulesError] = useState(''),
+    [housesError, setHousesError] = useState('')
   useEffect(() => {
     const ac = new AbortController()
-    setDiscovery('')
+    setRulesError('')
     setRules(knownRulesets(draft.region))
     if (mode === 'blizzard' && status?.configured)
       discoverRulesets(draft.region, ac.signal)
         .then(setRules)
         .catch((e) => {
-          if (!ac.signal.aborted) setDiscovery(String(e.message))
+          if (!ac.signal.aborted) setRulesError(String(e.message))
         })
     return () => ac.abort()
   }, [draft.region, mode, status?.configured])
   useEffect(() => {
     const ac = new AbortController()
+    setHousesError('')
     setHouses(knownHouses(draft.rulesetId))
     if (mode === 'blizzard' && status?.configured)
       discoverHouses(draft.region, draft.rulesetId, ac.signal)
         .then(setHouses)
         .catch((e) => {
-          if (!ac.signal.aborted) setDiscovery(String(e.message))
+          if (!ac.signal.aborted) setHousesError(String(e.message))
         })
     return () => ac.abort()
   }, [draft.region, draft.rulesetId, mode, status?.configured])
@@ -397,7 +399,8 @@ export function MarketForm({
           </select>
         </label>
       </div>
-      {discovery && <p className="notice">{discovery}</p>}
+      {rulesError && <p className="notice">Showing built-in rulesets. {rulesError}</p>}
+      {housesError && <p className="notice">Showing built-in auction houses. {housesError}</p>}
       {mode === 'blizzard' && (
         <>
           {statusError && (

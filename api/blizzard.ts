@@ -130,7 +130,7 @@ export function createBlizzardClient(env: Credentials, request: typeof fetch = f
     checkResponse(response)
     const body = await readDocument(response)
     if (typeof body.access_token !== 'string' || !body.access_token || !isPositiveInteger(body.expires_in))
-      badSchema()
+      throw new MarketError(502, 'Battle.net returned an invalid token response.')
     token = { value: body.access_token, expires: Date.now() + Math.max(0, body.expires_in - 60) * 1000 }
     return token.value
   }
@@ -178,25 +178,25 @@ export function createBlizzardClient(env: Credentials, request: typeof fetch = f
 }
 
 export function createBlizzardReader(document: (region: string, path: string) => Promise<MarketDocument>) {
-  function choices(value: unknown) {
-    if (!Array.isArray(value)) badSchema()
-    return value.map((entry) => {
-      if (!isRecord(entry) || !isPositiveInteger(entry.id)) badSchema()
-      const name =
-        typeof entry.name === 'string'
-          ? entry.name
-          : isRecord(entry.name)
-            ? (entry.name.en_US ?? Object.values(entry.name).find((name) => typeof name === 'string'))
-            : undefined
-      if (typeof name !== 'string') badSchema()
-      return { id: entry.id, name }
-    })
+  function choices(value: unknown, supported: { id: number; name: string }[], list: string) {
+    const invalid = () => new MarketError(502, `Blizzard returned an unreadable ${list} list.`)
+    if (!Array.isArray(value)) throw invalid()
+    const result: { id: number; name: string }[] = []
+    for (const entry of value) {
+      if (!isRecord(entry) || !isPositiveInteger(entry.id)) throw invalid()
+      const known = supported.find((option) => option.id === entry.id)
+      if (!known) continue
+      // Blizzard can return an index reference with just a key and ID.
+      const labels = isRecord(entry.name) ? [entry.name.en_US, ...Object.values(entry.name)] : [entry.name]
+      const name = labels.find((label): label is string => typeof label === 'string' && !!label.trim())
+      result.push({ id: entry.id, name: name?.trim() ?? known.name })
+    }
+    return result
   }
   return {
     async rulesets(region: string) {
-      const available = choices((await document(region, '/data/wow/ruleset/index')).data.rulesets)
-      const known = knownRulesets(region).map((rule) => rule.id)
-      return available.filter((rule) => known.includes(rule.id))
+      const index = await document(region, '/data/wow/ruleset/index')
+      return choices(index.data.rulesets, knownRulesets(region), 'ruleset')
     },
     async houses(region: string, rulesetId: number) {
       if (!knownRulesets(region).some((rule) => rule.id === rulesetId))
@@ -209,8 +209,7 @@ export function createBlizzardReader(document: (region: string, path: string) =>
         if (!(error instanceof MarketError) || error.status !== 404) throw error
         index = await document(region, path + 'index')
       }
-      const houseIds = knownHouses(rulesetId).map((entry) => entry.id)
-      return choices(index.data.auctions).filter((entry) => houseIds.includes(entry.id))
+      return choices(index.data.auctions, knownHouses(rulesetId), 'auction house')
     },
     async snapshot(selection: MarketSelection): Promise<MarketSnapshot> {
       const { region, rulesetId, auctionHouseId } = selection
