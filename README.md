@@ -26,7 +26,7 @@ pnpm install
 pnpm dev
 ```
 
-Open the local address printed by Vite. A first run uses Blizzard if the server has credentials. Otherwise the **Development fixture** opens with example prices, 500 gold of editable capital, P50 reagent pricing and the lowest listed output price. The fixture covers a subset of the 211 catalogued recipes. **Per craft** includes unpriced recipes unless you hide them under **Filters**.
+Open the local address printed by Vite. A first run uses Blizzard if the server has credentials. Otherwise the **Development fixture** opens with example prices, 500 gold of editable capital, P50 reagent pricing and the lowest listed output price. The fixture includes example crafts for every profession. **Per craft** includes unpriced recipes unless you hide them under **Filters**.
 
 1. Choose the region, ruleset and house in the market selector. It also imports and exports snapshot JSON. Open **Settings** to set capital, reserve, fees, pricing and production constraints.
 2. **Within budget** ranks profitable batches by total profit and shows craft count, actual purchases and estimated units sold per day. Each row can use the full spendable budget independently. **Per craft** ranks individual crafts at the selected material percentile. Each view saves its own columns. Under **Filters**, set the maximum profession skill to include recipes with a known requirement at or below that level in both views and the shared planner. Each profession remembers its own cap.
@@ -38,7 +38,9 @@ Snapshots and quotes stay in memory. The browser saves configuration, inventory 
 
 ## Data, credentials and artwork
 
-The English catalogue contains 179 Alchemy and 32 First Aid recipes checked against Forever build **1.60.1.71139**. Build-pinned extraction scripts and portable original item symbols are included. Local wow.export extracts use authentic client textures and remain outside Git. The header uses an original generated alchemy illustration at `web/public/art/alchemy-workbench.webp`.
+The English catalogue contains 1,578 recipes across all 12 Forever professions, checked against build **1.60.1.71139**. Select a profession next to the auction house to switch its workbench banner, recipe table and production planner. Fishing, Herbalism and Skinning include their craftable camp items. Enchanting covers auctionable products such as wands and oils. The catalogue ships with original item symbols and can use authentic textures from a local wow.export extraction. [Recipe coverage and artwork](docs/catalog.md)
+
+Select **Harvests** under Fishing, Herbalism, Mining or Skinning to look up tradeable yields. Select **Disenchanting** under Enchanting for dusts, essences, shards and crystals. Search by material or source, filter by material type and compare each unit’s lowest ask, proceeds after the auction fee, listed supply and demand. **Crafts** opens the profession’s recipe table. Each profession remembers the last activity you selected.
 
 For live prices, open **Market connection → Live Blizzard API** on localhost. Select the auction house, enter your Battle.net developer client ID and secret, then choose **Save and load auctions**. The dashboard reports the number of ordinary auctions and commodity listings after a successful refresh. Both `pnpm dev` and `pnpm preview` support local setup. A static-only deployment supports imports and fixtures. [Credential setup, server environment options and market identifiers](docs/market.md) · [Game data and icon reproduction, provenance and rights](docs/catalog.md)
 
@@ -74,4 +76,4 @@ The last command requires Lua 5.1 or LuaJIT. The runner also accepts `--lua` or 
 
 The authenticated Blizzard refresh and public demand feed were verified on US Normal Alliance. The installed Forever client and addon sources supplied build and API evidence. The Lua suite replays purchase events, while actual window placement, server charges, mail delivery and addon interoperability require a logged-in character. The addon reports reference-price affordability and observed cooldowns. The web planner supplies the full depth-constrained batch analysis.
 
-Further expansion includes additional professions with variable or selectable reagents, confirmed personal sales history, and benchmarking very large imported books of indivisible stacks. Forecast profit assumes the finished goods sell at the chosen price. Imported or stale market and inventory records remain estimates.
+Further expansion includes recipes with variable outputs or selectable reagents, confirmed personal sales history, and benchmarking very large imported books of indivisible stacks. Forecast profit assumes the finished goods sell at the chosen price. Imported or stale market and inventory records remain estimates.

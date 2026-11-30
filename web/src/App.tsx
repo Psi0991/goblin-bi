@@ -28,7 +28,7 @@ import {
   Wallet,
   X,
 } from 'lucide-react'
-import { items, professionIcons, recipes } from './data/catalog'
+import { harvests, items, professionBanner, professionIcons, professions, recipes } from './data/catalog'
 import {
   availableGold,
   batch,
@@ -55,13 +55,13 @@ import {
   type FilterState,
 } from './features/Controls'
 import { Inspector } from './features/Inspector'
+import { HarvestTable } from './features/HarvestTable'
 import { ColumnPicker, RecipeColumnHeaders } from './features/ColumnControls'
 import { budgetOptions, columnLayoutVersion, columns, moveColumn, perCraftOptions, readRecipeColumns, type Column } from './features/recipeColumns'
 import { useMarket } from './features/useMarket'
 import { defaultFeeBps, isSnapshotStale, knownHouses, knownRulesets } from './providers/market'
 
 const allFilters: FilterState = { known: false, ready: false, profitable: false, priced: false }
-const professions = [...new Set(recipes.map((r) => r.profession))].sort()
 function loadView() {
   try {
     return JSON.parse(localStorage.getItem('goblin-bi/view/v1') ?? '{}') ?? {}
@@ -89,6 +89,13 @@ function App() {
   const [profession, setProfession] = useState<string>(
     professions.includes(view.profession) ? view.profession : 'Alchemy',
   )
+  const [craftTabs, setCraftTabs] = useState<string[]>(() =>
+    professions.filter(name => Array.isArray(view.craftTabs) && view.craftTabs.includes(name)))
+  const materials = harvests[profession]
+  const showMaterials = !!materials && !craftTabs.includes(profession)
+  const materialTab = profession === 'Enchanting' ? 'Disenchanting' : 'Harvests'
+  const selectProfessionView = (crafts: boolean) => setCraftTabs(old =>
+    [...old.filter(name => name !== profession), ...(crafts ? [profession] : [])])
   const [skillLimits, setSkillLimits] = useState<Record<string, number>>(() =>
     Object.fromEntries(professions.flatMap((name) => {
       const level = view.skillLimits?.[name]
@@ -139,12 +146,12 @@ function App() {
     try {
       localStorage.setItem('goblin-bi/view/v1', JSON.stringify({
         filter, cols: layouts.perCraft, budgetCols: layouts.budget, columnVersion: columnLayoutVersion,
-        withinBudget, profession, skillLimits,
+        withinBudget, profession, skillLimits, craftTabs,
       }))
     } catch {
       /* session only */
     }
-  }, [filter, layouts, withinBudget, profession, skillLimits])
+  }, [filter, layouts, withinBudget, profession, skillLimits, craftTabs])
   useEffect(() => {
     if (!notice) return
     const t = setTimeout(() => report(''), 6500)
@@ -379,7 +386,9 @@ function App() {
       </header>
       <main>
         <section className="hero">
-          <div className="hero-art" />
+          <div className="hero-art" aria-hidden="true">
+            <img src={professionBanner(profession)} alt="" />
+          </div>
           <div className="hero-content">
             <div className="eyebrow">
               <span className="diamond" />
@@ -387,14 +396,16 @@ function App() {
             </div>
             <h1>
               {screen === 'Terminal'
-                ? 'Crafting terminal'
+                ? (showMaterials ? (profession === 'Enchanting' ? 'Disenchanting terminal' : 'Gathering terminal') : 'Crafting terminal')
                 : screen === 'Planner'
                   ? 'Production planner'
                   : 'Inventory ledger'}
             </h1>
             <p>
               {screen === 'Terminal'
-                ? 'Find the most profitable crafts for your capital and materials.'
+                ? (showMaterials
+                  ? (profession === 'Enchanting' ? 'Compare the auction value of materials recovered from gear.' : 'Compare auction prices and demand for the materials you gather.')
+                  : 'Find the most profitable crafts for your capital and materials.')
                 : screen === 'Planner'
                   ? 'Allocate gold, materials, and crafting time across recipes.'
                   : 'Manage the materials available to your production plans.'}
@@ -465,7 +476,14 @@ function App() {
               <button onClick={() => navigate('Inventory')}>Review inventory</button>
             </div>
           )}
-        {screen === 'Terminal' && (
+        {screen === 'Terminal' && materials && <div className="segments profession-views" role="group" aria-label="Profession activity">
+          <button aria-pressed={showMaterials} className={showMaterials ? 'active' : ''} onClick={() => selectProfessionView(false)}>{materialTab}</button>
+          <button aria-pressed={!showMaterials} className={!showMaterials ? 'active' : ''} onClick={() => selectProfessionView(true)}>Crafts</button>
+        </div>}
+        {screen === 'Terminal' && showMaterials && materials && <HarvestTable key={profession} profession={profession} entries={materials}
+          book={book} snapshot={snap} feeBps={s.feeBps} demandStale={demandStale} maxSkill={maxSkill}
+          changeSkill={changeSkill} searchRef={searchRef} />}
+        {screen === 'Terminal' && !showMaterials && (
           <>
             <section className="metrics">
               <button className="metric" onClick={() => open('Settings')}>
@@ -777,6 +795,7 @@ function App() {
                               changeView(false)
                               setQuery(x.recipe.name)
                               select(x.recipe.id)
+                              if (materials) selectProfessionView(true)
                               setPage(0)
                               navigate('Terminal')
                             }}

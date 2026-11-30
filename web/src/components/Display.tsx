@@ -11,6 +11,11 @@ export function amount(n: number | null | undefined) {
   if (v >= 100) return sign + (v / 100).toLocaleString(undefined, { maximumFractionDigits: 2 }) + 's'
   return sign + v + 'c'
 }
+export function vendorPrice(item: Item) {
+  const price = item.vendorBuy
+  if (price === undefined || Number.isInteger(price) || !item.vendorPackSize) return amount(price)
+  return `${price}c each (${amount(price * item.vendorPackSize)} for ${item.vendorPackSize})`
+}
 export function Money({ value, positive = false }: { value: number | null | undefined; positive?: boolean }) {
   if (value == null)
     return (
@@ -141,7 +146,7 @@ export function Tip({
           </span>
           <span>{percentiles.map((p) => 'P' + p + ' ' + amount(weightedPrice(rows, p))).join(' · ')}</span>
           <span>
-            Vendor buy {amount(item.vendorBuy)} · Sell {amount(item.vendorSell)}
+            Vendor buy {vendorPrice(item)} · Sell {amount(item.vendorSell)}
           </span>
           <span>
             {rows.reduce((a, r) => a + r.quantity, 0)} listed · Demand{' '}

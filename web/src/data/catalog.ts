@@ -53,13 +53,25 @@ export const items: Record<number, Item> = Object.fromEntries(
   ]),
 )
 export const recipes: Recipe[] = game.recipes
+export interface Harvest {
+  itemId: number
+  category: string
+  sources: { name: string; skill?: number }[]
+}
+export const harvests: Record<string, Harvest[] | undefined> = game.harvests
 export const catalogBuild = game.build
 const textureIds: Record<string, number> = game.interfaceIcons
+export const professions = [...new Set(recipes.map((recipe) => recipe.profession))].sort()
+export function professionBanner(profession: string) {
+  return '/art/' + profession.toLowerCase().replaceAll(' ', '-') + '-workbench.webp'
+}
+const professionSymbols: Record<string, string> = {
+  Alchemy: 'vial', Blacksmithing: 'silver', Cooking: 'amber', Enchanting: 'violet',
+  Engineering: 'copper', 'First Aid': 'linen', Fishing: 'azure', Herbalism: 'herb',
+  Leatherworking: 'amber', Mining: 'mineral', Skinning: 'copper', Tailoring: 'linen',
+}
 export const professionIcons: Record<string, string> = Object.fromEntries(
-  [...new Set(recipes.map((recipe) => recipe.profession))].map((name) => [
-    name,
-    icon(textureIds[name], name === 'First Aid' ? 'linen' : 'violet'),
-  ]),
+  professions.map((name) => [name, icon(textureIds[name], professionSymbols[name])]),
 )
 export const interfaceIcons = {
   gold: icon(game.interfaceIcons.gold, 'gold'),

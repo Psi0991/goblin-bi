@@ -267,13 +267,19 @@ main {
   position: absolute;
   inset: 0 0 0 37%;
   z-index: -1;
-  background-image:
-    linear-gradient(90deg, #1e251f 0%, #1e251fbd 10%, #1d241c20 40%, #14181010 100%),
-    url('/art/alchemy-workbench.webp');
-  background-size: cover;
-  background-position:
-    center,
-    center 49%;
+}
+.hero-art img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+  object-position: center 49%;
+}
+.hero-art::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, #1e251f 0%, #1e251fbd 10%, #1d241c20 40%, #14181010 100%);
 }
 .hero-content {
   padding: 25px 29px 27px;
@@ -576,6 +582,38 @@ main {
   color: #efd399;
   box-shadow: inset 0 0 0 1px #6b5c38;
 }
+.profession-views {
+  margin: 16px 0 12px;
+  width: fit-content;
+}
+.profession-views button { padding: 6px 14px; font-size: 13px; }
+.harvest-panel .table-title h2 { margin-top: 0; }
+.harvest-tools { align-items: center; flex-wrap: wrap; }
+.harvest-tools .search { flex: 1 1 220px; }
+.harvest-tools select { font-size: 12px; }
+.harvest-tools .field { display: flex; flex-direction: row; align-items: center; gap: 8px; }
+.harvest-tools .field input { width: 98px; }
+.harvest-table { width: 100%; min-width: 820px; border-collapse: collapse; }
+.harvest-table th, .harvest-table td {
+  text-align: right;
+  border-top: 1px solid var(--line);
+  padding: 10px 12px;
+  font-variant-numeric: tabular-nums;
+}
+.harvest-table th { color: var(--muted); background: #1c221d; font-size: 11px; white-space: nowrap; }
+.harvest-table th button { font: inherit; padding: 2px 0; border: 0; background: transparent; }
+.harvest-table th[aria-sort] { color: var(--gold); }
+.harvest-table td { font-size: 13px; }
+.harvest-table :is(th,td):nth-child(-n+2) { text-align: left; }
+.harvest-table :is(th,td):first-child { padding-left: 20px; }
+.harvest-table td:nth-child(2) { max-width: 270px; color: #bcc5b9; font-size: 12px; }
+.harvest-table summary { cursor: pointer; }
+.harvest-table summary span { color: var(--gold); white-space: nowrap; }
+.harvest-table details ul { padding-left: 16px; margin: 5px 0; }
+.harvest-item { display: flex; align-items: center; gap: 10px; font-weight: 550; }
+.harvest-item small { display: block; font-weight: 400; color: var(--muted); margin-top: 2px; }
+.harvest-empty { padding: 24px 20px; color: var(--muted); }
+.harvest-limit { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .scroll-x {
   overflow-x: auto;
   scrollbar-color: #4b5549 #1c221b;
@@ -1450,9 +1488,9 @@ footer img {
   .hero-art {
     left: 21%;
     opacity: 0.55;
-    background-position:
-      center,
-      57% center;
+  }
+  .hero-art img {
+    object-position: 57% center;
   }
   .hero h1 {
     font-size: 35px;

@@ -153,7 +153,7 @@ export function scenario(r: Recipe, items: Record<number, Item>, book: Book, s: 
   )
   const cost = prices.includes(null)
     ? null
-    : exactCopper(prices.reduce<number>((sum, v, i) => sum + v! * r.reagents[i].quantity, 0))
+    : exactCopper(Math.round(prices.reduce<number>((sum, v, i) => sum + v! * r.reagents[i].quantity, 0)))
   const sale = expectedSale(r, book, s)
   const gross = sale === null ? null : exactCopper(sale * r.outputQty)
   const net = gross === null ? null : netRevenue(gross, s.feeBps)
@@ -229,13 +229,14 @@ export function quote(sorted: Listing[], needed: number, vendor?: number, packSi
       const take = fillUnits(Math.max(0, quantity - vendorUnits))
       if (!take) continue
       if (count) {
+        const packCost = Math.round(packSize * vendor) * count
         take.quantity += vendorUnits
-        take.cost += vendorUnits * vendor
+        take.cost += packCost
         take.takes.push({
           auctionId: null,
           commodity: false,
           quantity: vendorUnits,
-          cost: vendorUnits * vendor,
+          cost: packCost,
         })
       }
       if (!best || take.cost < best.cost || (take.cost === best.cost && take.quantity < best.quantity))
@@ -324,6 +325,7 @@ export function batch(r: Recipe, items: Record<number, Item>, book: Book, s: Set
     }
   })
   supply = supply && Number.isSafeInteger(cash)
+  opportunity = Math.round(opportunity)
   valued = valued && Number.isSafeInteger(opportunity)
   const cost = supply && valued ? exactCopper(opportunity + consumed) : null
   const sale = expectedSale(r, book, s),

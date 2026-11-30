@@ -11,7 +11,7 @@ import {
   Timer,
 } from 'lucide-react'
 import { items, recipes } from '../data/catalog'
-import { amount, dateLabel, DaysOfSupply, IconTile, Money, Numeric, pct, Tip } from '../components/Display'
+import { amount, dateLabel, DaysOfSupply, IconTile, Money, Numeric, pct, Tip, vendorPrice } from '../components/Display'
 import { Curve } from '../components/Curve'
 import {
   availableGold,
@@ -396,7 +396,7 @@ export function Inspector({
                 </div>
                 <div className="line-item">
                   <span>Vendor / lowest ask</span>
-                  {amount(it.vendorBuy)} / {amount(entries[0]?.unitPrice)}
+                  {vendorPrice(it)} / {amount(entries[0]?.unitPrice)}
                 </div>
                 <div className="percent-grid">
                   {percentiles.map((p) => (

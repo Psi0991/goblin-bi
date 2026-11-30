@@ -15,8 +15,13 @@ TABLES = ("Item", "ItemSparse", "SkillLine", "SkillLineAbility", "SpellName", "S
           "SpellEffect", "SpellMisc", "SpellCastTimes", "SpellCooldowns", "SpellCategories",
           "ItemEffect", "ItemXItemEffect", "Spell", "SpellDuration")
 QUALITIES = ("Poor", "Common", "Uncommon", "Rare", "Epic", "Legendary", "Artifact", "Heirloom")
-PROFESSIONS = {"Alchemy": 171, "First Aid": 129, "Cooking": 185, "Tailoring": 197,
-               "Blacksmithing": 164, "Leatherworking": 165, "Engineering": 202}
+PROFESSIONS = {"Alchemy": 171, "Blacksmithing": 164, "Cooking": 185, "Enchanting": 333,
+               "Engineering": 202, "First Aid": 129, "Fishing": 356, "Herbalism": 182,
+               "Leatherworking": 165, "Mining": 186, "Skinning": 393, "Tailoring": 197}
+# The pinned reference omits these entire skill lines. Use their fixed-output client crafts directly.
+CLIENT_ONLY = {"Fishing", "Herbalism", "Skinning"}
+# Starter camp crafts unlock at 20. Later tiers are learned from profession-ranked blueprints.
+STARTER_CAMP_CRAFTS = {1229517, 1229705, 1229745}  # Camp Chair, Incense Candle, Fish Bowl
 # Currency and quality frame IDs resolved against the wow.export local CASC listfile.
 INTERFACE = {"gold": 237618, "silver": 237620, "copper": 237617,
              "slot": 130841, "qualityFrame": 651080}
@@ -139,10 +144,13 @@ def generate(cache, build, professions):
             effects[int(row["SpellID"])].append(row)
     item_effects = by_id(table("ItemEffect"))
     on_use = defaultdict(list)
+    taught_by = defaultdict(list)
     for row in table("ItemXItemEffect"):
         effect = item_effects.get(int(row["ItemEffectID"]))
         if effect and effect["TriggerType"] == "0":
             on_use[int(row["ItemID"])].append(int(effect["SpellID"]))
+        elif effect and effect["TriggerType"] == "6":
+            taught_by[int(effect["SpellID"])].append(int(row["ItemID"]))
 
     recipes, items, skipped = [], {}, []
 
@@ -161,10 +169,8 @@ def generate(cache, build, professions):
         # A DB2 base buy price alone does not imply an NPC actually sells this item.
         if old.get("vendor") == "unlimited" and int(static["BuyPrice"]) > 0:
             count = max(1, int(static["VendorStackCount"]))
-            unit, remainder = divmod(int(static["BuyPrice"]), count)
-            if remainder:
-                raise ValueError(f"Fractional vendor unit price for {item_id}")
-            record.update(vendorBuy=unit, vendorPackSize=count)
+            price = int(static["BuyPrice"])
+            record.update(vendorBuy=price // count if price % count == 0 else price / count, vendorPackSize=count)
         labels = []
         for spell in sorted(set(on_use[item_id])):
             name_row = names.get(spell, {})
@@ -178,24 +184,34 @@ def generate(cache, build, professions):
             record["description"] = " / ".join(labels)
         return record
 
-    for seed in ref["recipes"]:
-        profession, spell = seed["profession"], seed["spell"]
-        if profession not in professions:
-            continue
-        product = seed["makes"]
+    candidates = [(r["profession"], r["spell"], r) for r in ref["recipes"] if r["profession"] in professions]
+    client_lines = {PROFESSIONS[p]: p for p in professions if p in CLIENT_ONLY}
+    for line, spell in sorted(eligible):
+        if line in client_lines and any(int(e["Effect"]) == 24 for e in effects[spell]):
+            candidates.append((client_lines[line], spell, None))
+
+    for profession, spell, seed in candidates:
         create = [row for row in effects[spell] if int(row["Effect"]) == 24]
         row = ingredients.get(spell)
-        if (PROFESSIONS[profession], spell) not in eligible or len(create) != 1 or not row or not product:
+        if (PROFESSIONS[profession], spell) not in eligible or len(create) != 1 or not row:
             skipped.append((spell, "unresolved craft effect"))
             continue
         output = int(create[0]["EffectItemType"])
         count = float(create[0]["EffectBasePointsF"])
-        if output != product["item"] or count != product["count"] or count <= 0 or not count.is_integer() or float(create[0]["Variance"]) != 0:
+        product = seed["makes"] if seed else None
+        # A zero-base create-item effect can produce one item. Require independent yield confirmation.
+        if count == 0 and product and product["count"] == 1:
+            count = 1.0
+        if (count <= 0 or not count.is_integer() or float(create[0]["Variance"]) != 0
+            or (seed and (not product or output != product["item"] or count != product["count"]))):
             skipped.append((spell, "unverified or variable output"))
             continue
         reagents = [{"itemId": int(row[f"Reagent_{i}"]), "quantity": int(row[f"ReagentCount_{i}"])}
                     for i in range(8) if int(row[f"ReagentCount_{i}"]) > 0]
         ids = [output, *(r["itemId"] for r in reagents)]
+        if any(r["itemId"] == output for r in reagents):
+            skipped.append((spell, "recharges an existing item"))
+            continue
         if not reagents or any(i not in item_base or not sparse.get(i, {}).get("Display_lang") for i in ids):
             skipped.append((spell, "incomplete item records"))
             continue
@@ -203,7 +219,7 @@ def generate(cache, build, professions):
             skipped.append((spell, "binds on pickup or quest item"))
             continue
         # Curated corrections from the pinned reference may precede DB2 hotfixes.
-        if sorted((r["itemId"], r["quantity"]) for r in reagents) != sorted((r["item"], r["count"]) for r in seed["reagents"]):
+        if seed and sorted((r["itemId"], r["quantity"]) for r in reagents) != sorted((r["item"], r["count"]) for r in seed["reagents"]):
             skipped.append((spell, "conflicting reagents"))
             continue
         for item_id in ids:
@@ -224,6 +240,17 @@ def generate(cache, build, professions):
         cat = int(cats.get(spell, {}).get("Category", 0))
         if shared and cat:
             recipe["cooldownGroup"] = f"category-{cat}"
+        recipes.append(recipe)
+        if seed is None:
+            blueprints = sorted(i for i in taught_by[spell] if i in sparse
+                                and int(sparse[i]["RequiredSkill"]) == PROFESSIONS[profession])
+            if blueprints:
+                recipe["recipeItemIds"] = blueprints
+                recipe["acquisition"] = " · ".join(sparse[i]["Display_lang"] for i in blueprints)
+                recipe["skill"] = min(int(sparse[i]["RequiredSkillRank"]) for i in blueprints)
+            elif spell in STARTER_CAMP_CRAFTS:
+                recipe["skill"] = 20
+            continue
         if seed["skill"]["learn"] is not None:
             recipe["skill"] = seed["skill"]["learn"]
         sources = []
@@ -243,15 +270,35 @@ def generate(cache, build, professions):
             recipe["station"] = seed["station"]
         if sources:
             recipe["acquisition"] = " · ".join(sources)
-        recipes.append(recipe)
     if len({r["id"] for r in recipes}) != len(recipes):
         raise ValueError("Duplicate spell IDs")
     if not recipes or any(not any(r["profession"] == p for r in recipes) for p in professions):
         raise ValueError("No qualifying recipes found for a requested profession")
+    harvests = {}
+    groups = json.loads((ROOT / "tools/harvest-sources.json").read_text(encoding="utf-8"))
+    for profession in professions:
+        if profession not in groups:
+            continue
+        by_item = {}
+        for group in sorted(groups[profession], key=lambda g: (g.get("skill", 1000), g["name"])):
+            source = {key: group[key] for key in ("name", "skill") if key in group}
+            for category, item_ids in group["items"].items():
+                for item_id in item_ids:
+                    static = sparse.get(item_id, {})
+                    if (item_id not in item_base or not static.get("Display_lang")
+                            or int(static["Bonding"]) not in (0, 2, 3)):
+                        raise ValueError(f"Invalid tradeable harvest item {item_id} in {profession}")
+                    if item_id not in items:
+                        items[item_id] = make_item(item_id)
+                    row = by_item.setdefault(item_id, {"itemId": item_id, "category": category, "sources": []})
+                    if row["category"] != category or source in row["sources"]:
+                        raise ValueError(f"Conflicting harvest entry {item_id} in {profession}")
+                    row["sources"].append(source)
+        harvests[profession] = sorted(by_item.values(), key=lambda row: items[row["itemId"]]["name"])
     interface = {**INTERFACE, **{p: int(skill_lines[PROFESSIONS[p]]["SpellIconFileID"]) for p in professions}}
     return {"build": build, "product": "wowf", "locale": "enUS", "referenceBuild": ref["build"],
             "sourceRevision": REVISION, "interfaceIcons": interface,
-            "items": sorted(items.values(), key=lambda x: x["id"]), "recipes": recipes}, skipped
+            "items": sorted(items.values(), key=lambda x: x["id"]), "recipes": recipes, "harvests": harvests}, skipped
 
 
 if __name__ == "__main__":
@@ -267,7 +314,7 @@ if __name__ == "__main__":
     if args.fetch:
         fetch_inputs(args.cache, args.build)
     verify_inputs(args.cache, args.build)
-    result, omitted = generate(args.cache, args.build, args.profession or ["Alchemy", "First Aid"])
+    result, omitted = generate(args.cache, args.build, args.profession or list(PROFESSIONS))
     args.output.parent.mkdir(parents=True, exist_ok=True)
     body = json.dumps(result, ensure_ascii=False, separators=(",", ":")) + "\n"
     args.output.write_bytes(body.encode("utf-8"))

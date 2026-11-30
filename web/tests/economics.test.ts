@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { existsSync } from 'node:fs'
 import shared from '../../fixtures/economics.json'
 import {
   batch,
@@ -22,7 +23,7 @@ import {
 } from '../src/engine/economics'
 import { allocate } from '../src/engine/portfolio'
 import { parseConfig } from '../src/config'
-import { items as catalogItems, recipes as catalogRecipes } from '../src/data/catalog'
+import { items as catalogItems, recipes as catalogRecipes, professions, professionBanner } from '../src/data/catalog'
 import { createFixtureSnapshot } from '../src/providers/fixture'
 
 const recipe: Recipe = {
@@ -165,6 +166,30 @@ test('executable depth traverses ascending prices and returns no partial batch',
   )
   assert.equal(production(recipe, items, book, cfg({ minProfit: 100 })).profitable, 2)
   assert.equal(production(recipe, items, book, cfg({ minRoi: 100 })).recommended, 2)
+})
+test('fractional vendor unit values retain whole-pack cash costs', () => {
+  const arrow = catalogItems[3030]
+  assert.equal(arrow.vendorBuy, 1.5)
+  assert.equal(quote([], 1, arrow.vendorBuy, arrow.vendorPackSize)?.cost, 300)
+  const single = { ...recipe, reagents: [{ itemId: 3030, quantity: 1 }] }
+  assert.equal(scenario(single, catalogItems, new Map(), cfg(), 50).cost, 2)
+  const plan = batch(single, catalogItems, new Map(), cfg({ inventory: { 3030: { ...emptyHolding, bags: 1 } } }), 1)
+  assert.equal(plan.cash, 0)
+  assert.equal(plan.cost, 2)
+})
+test('every Forever profession offers a banner and a fundable fixture craft', () => {
+  assert.deepEqual(professions, ['Alchemy', 'Blacksmithing', 'Cooking', 'Enchanting', 'Engineering', 'First Aid',
+    'Fishing', 'Herbalism', 'Leatherworking', 'Mining', 'Skinning', 'Tailoring'])
+  const books = indexListings(createFixtureSnapshot().listings)
+  for (const name of professions) {
+    assert.ok(existsSync(new URL('../public' + professionBanner(name), import.meta.url)), name + ' banner')
+    assert.ok(catalogRecipes.some(r => r.profession === name &&
+      production(r, catalogItems, books, defaults, undefined).recommended > 0), name + ' fixture')
+  }
+  for (const name of ['Fishing', 'Herbalism', 'Skinning']) {
+    assert.deepEqual(catalogRecipes.filter(r => r.profession === name).map(r => r.skill).sort((a,b) => a! - b!),
+      [20, 140, 300])
+  }
 })
 test('sensitivity holds the recommended craft count fixed across percentile prices', () => {
   const settings = cfg({ capital: 170, reserve: 50 })

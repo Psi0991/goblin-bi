@@ -28,6 +28,26 @@ const productMinimum: Record<number, number> = {
   929: 1100,
   14529: 3800,
   14530: 7900,
+  6217: 8700,       // Copper Rod
+  10421: 14200,     // Rough Copper Vest
+  249865: 3100,     // Peace Tea
+  263509: 3800,     // Skywall Souffle
+  247786: 1300,     // Mote of Magic
+  20744: 13500,     // Minor Wizard Oil
+  4357: 690,        // Rough Blasting Powder
+  279950: 22000,    // Reagent Bot
+  279967: 8400,     // Fish Bowl
+  279965: 26000,    // Fishing Rack
+  279962: 6300,     // Incense Candle
+  279964: 35200,    // Greenhouse
+  2318: 580,        // Light Leather
+  279978: 11400,    // Camp Tent
+  2840: 1800,       // Copper Bar
+  3576: 2300,       // Tin Bar
+  279979: 9800,     // Camp Chair
+  279969: 26400,    // Field Guide
+  2996: 1900,       // Bolt of Linen Cloth
+  279972: 13700,    // Faction Banner
 }
 const materialMedian: Record<number, number> = {
   13468: 62000,
@@ -45,6 +65,8 @@ const materialMedian: Record<number, number> = {
   8925: 630,
   18256: 6200,
   14047: 2500,
+  2770: 680, 2771: 850, 2835: 170, 2589: 490,
+  2447: 540, 765: 630, 10940: 1020, 6291: 460, 2934: 90,
 }
 const weights = [12, 26, 44, 29, 15]
 const medianLadder = [0.69, 0.84, 1, 1.23, 1.74]
@@ -52,7 +74,7 @@ const saleLadder = [1, 1.05, 1.11, 1.23, 1.38]
 
 export function createFixtureSnapshot(selection: MarketSelection = DEFAULT_MARKET): MarketSnapshot {
   const sampleRecipes = recipes.filter((recipe) => productMinimum[recipe.outputId] !== undefined)
-  const ids = new Set<number>()
+  const ids = new Set<number>([774, 2770, 2447, 2318, 6291, 251524])
   for (const recipe of sampleRecipes) {
     ids.add(recipe.outputId)
     for (const { itemId } of recipe.reagents) ids.add(itemId)
