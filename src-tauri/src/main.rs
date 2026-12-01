@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod addon;
 mod market;
 
 fn main() {
@@ -19,6 +20,8 @@ fn main() {
     tauri::Builder::default()
         .manage(market)
         .invoke_handler(tauri::generate_handler![
+            addon::addon_files,
+            addon::addon_read,
             market::credential_status,
             market::save_credentials,
             market::market_document,

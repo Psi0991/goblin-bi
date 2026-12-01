@@ -1,6 +1,7 @@
 import { useState, type DragEvent } from 'react'
 import { ArrowDown, ChevronDown, ChevronUp, GripVertical } from 'lucide-react'
 import { Check } from './Controls'
+import { saleCurveDescription } from '../components/SalePrices'
 import type { Column } from './recipeColumns'
 
 type ColumnOrder = {
@@ -60,7 +61,7 @@ export function RecipeColumnHeaders({ order, label, onMove, sort, descending, on
         {order.map((key) => (
           <th key={key} data-column={key} {...drag(key)}
             aria-sort={sort === key ? (descending ? 'descending' : 'ascending') : undefined}>
-            <button title="Click to sort. Drag to reorder." onClick={() => onSort(key)}>
+            <button title={(key === 'sale' ? saleCurveDescription + ' ' : '') + 'Click to sort. Drag to reorder.'} onClick={() => onSort(key)}>
               {label(key)}
               {sort === key && <ArrowDown size={11} style={{ transform: descending ? '' : 'rotate(180deg)' }} />}
             </button>

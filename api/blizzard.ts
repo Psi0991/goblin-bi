@@ -42,8 +42,7 @@ export function normalizeListings(
   if (!commodity && data.auctions === undefined && isRecord(data.ruleset) && data.name !== undefined)
     return []
   if (!Array.isArray(data.auctions)) badSchema()
-  const result: MarketListing[] = []
-  const ids = new Set<string>()
+  const listings = new Map<string, MarketListing>()
   for (const row of data.auctions) {
     if (
       !isRecord(row) ||
@@ -57,11 +56,16 @@ export function normalizeListings(
     const price = commodity ? row.unit_price : row.buyout
     if (!isPositiveInteger(price)) badSchema()
     const auctionId = String(row.id)
-    if (ids.has(auctionId)) badSchema()
-    ids.add(auctionId)
     const buyout = commodity ? price * row.quantity : price
     if (!Number.isSafeInteger(buyout)) badSchema()
-    result.push({
+    // A bid update can appear as a second row for the same buyout and stock.
+    const existing = listings.get(auctionId)
+    if (existing) {
+      if (existing.itemId !== row.item.id || existing.quantity !== row.quantity || existing.buyout !== buyout)
+        throw new MarketError(502, `Blizzard returned conflicting listings for ${commodity ? 'commodity' : 'ordinary'} auction ${auctionId}.`)
+      continue
+    }
+    listings.set(auctionId, {
       itemId: row.item.id,
       auctionId,
       quantity: row.quantity,
@@ -70,7 +74,7 @@ export function normalizeListings(
       commodity,
     })
   }
-  return result
+  return [...listings.values()]
 }
 
 export function createBlizzardClient(env: Credentials, request: typeof fetch = fetch) {

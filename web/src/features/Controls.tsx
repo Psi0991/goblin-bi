@@ -1,9 +1,10 @@
 import { useEffect, useState, type ChangeEvent, type Dispatch, type SetStateAction } from 'react'
 import { Database, Download, FileUp, PackageOpen, Search, Upload } from 'lucide-react'
-import { emptyHolding, percentiles, type Holdings, type Settings } from '../engine/economics'
-import { items } from '../data/catalog'
+import { percentiles, type Settings } from '../engine/economics'
+import { materialName, type Item } from '../data/catalog'
+import type { AddonSave } from '../providers/addon'
 import { BlizzardSetup } from './BlizzardSetup'
-import { dateLabel, IconTile, Numeric } from '../components/Display'
+import { dateLabel, IconTile, Numeric, Tip } from '../components/Display'
 import { download, parseConfig } from '../config'
 import {
   discoverHouses,
@@ -22,27 +23,30 @@ export function Check({
   checked,
   onChange,
   children,
+  disabled = false,
 }: {
   checked: boolean
   onChange: (v: boolean) => void
   children: React.ReactNode
+  disabled?: boolean
 }) {
   return (
     <label className="check">
-      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+      <input type="checkbox" disabled={disabled} checked={checked} onChange={(e) => onChange(e.target.checked)} />
       {children}
     </label>
   )
 }
-export function SettingsForm({ s, set }: { s: Settings; set: Setter }) {
+export function SettingsForm({ s, set, capitalSource }: Common & { capitalSource: 'manual' | 'waiting' | 'synced' }) {
   const change = (key: keyof Settings, v: unknown) => set((old) => ({ ...old, [key]: v }))
   return (
     <div className="form-stack">
       <h3>Capital & capacity</h3>
       <div className="field-grid">
         <Numeric
-          label="Available capital (gold)"
-          value={s.capital / 10000}
+          label={capitalSource === 'manual' ? 'Available capital (gold)' : capitalSource === 'synced' ? 'Character gold (synced)' : 'Waiting for character gold'}
+          disabled={capitalSource !== 'manual'}
+          value={capitalSource === 'waiting' ? null : s.capital / 10000}
           step={0.0001}
           onChange={(v) => change('capital', Math.round(v! * 10000))}
         />
@@ -143,19 +147,50 @@ export async function readJson(
     report(err instanceof Error ? err.message : 'Could not read the file.')
   }
 }
-export function Inventory({ s, set, report }: Common & { report: (s: string) => void }) {
+const inventoryQuantities = [
+  ['total', 'Bags + Bank'], ['bags', 'Bags'], ['bank', 'Bank'], ['alts', 'Alts'], ['auctions', 'Auctions'],
+] as const
+const inventoryColumns = [['name', 'Item'], ...inventoryQuantities] as const
+type InventoryColumn = (typeof inventoryColumns)[number][0]
+type InventorySort = { column: InventoryColumn; descending: boolean }
+
+export function readInventorySort(value: unknown): InventorySort {
+  if (value && typeof value === 'object' && 'column' in value && 'descending' in value) {
+    const column = inventoryColumns.find(([key]) => key === value.column)
+    if (column && typeof value.descending === 'boolean') return { column: column[0], descending: value.descending }
+  }
+  return { column: 'total', descending: true }
+}
+
+export function Inventory({ s, set, report, items, addon, sort, onSort }: Common & {
+  report: (s: string) => void
+  items: Record<number, Item>
+  addon: AddonSave | null
+  sort: InventorySort
+  onSort: (sort: InventorySort) => void
+}) {
   const [query, search] = useState(''),
     [page, setPage] = useState(0)
-  const filtered = Object.values(items)
-    .filter((x) => x.name.toLowerCase().includes(query.toLowerCase()))
-    .sort((a, b) => a.name.localeCompare(b.name))
-  const edit = (id: number, k: keyof Holdings, n: number) => {
-    if (!Number.isSafeInteger(n) || n < 0 || n > 10000000) return
-    set((old) => ({
-      ...old,
-      inventory: { ...old.inventory, [id]: { ...emptyHolding, ...old.inventory[id], [k]: n } },
-    }))
+  const owned = Object.entries(s.inventory).flatMap(([key, holding]) => {
+    const id = Number(key)
+    const observed = addon?.inventory?.[id]
+    const alts = observed ? observed.altBags + observed.altBank : holding.alts
+    const total = holding.bags + holding.bank
+    if (total + alts + holding.auctions === 0) return []
+    return [{ id, name: items[id]?.name ?? materialName(id), ...holding, alts, total }]
+  })
+  const term = query.trim().toLowerCase()
+  const filtered = owned.filter(row => row.name.toLowerCase().includes(term)).sort((a, b) => {
+    const key = sort.column
+    const comparison = key === 'name' ? a.name.localeCompare(b.name) : a[key] - b[key]
+    return (sort.descending ? -comparison : comparison) || a.name.localeCompare(b.name) || a.id - b.id
+  })
+  function sortBy(column: InventoryColumn) {
+    onSort({ column, descending: column === sort.column ? !sort.descending : column !== 'name' })
+    setPage(0)
   }
+  const pages = Math.ceil(filtered.length / 12)
+  const current = Math.max(0, Math.min(page, pages - 1))
   return (
     <div className="form-stack">
       <div className="tool-row">
@@ -171,7 +206,7 @@ export function Inventory({ s, set, report }: Common & { report: (s: string) => 
             }}
           />
         </label>
-        <label className="button file">
+        {!addon?.inventory && <label className="button file">
           <Upload size={14} />
           Import JSON
           <input
@@ -190,7 +225,7 @@ export function Inventory({ s, set, report }: Common & { report: (s: string) => 
               )
             }
           />
-        </label>
+        </label>}
         <button
           onClick={() => download('goblin-inventory.json', { inventory: s.inventory, bankAsOf: s.bankAsOf })}
         >
@@ -214,39 +249,31 @@ export function Inventory({ s, set, report }: Common & { report: (s: string) => 
             : 'timestamp unknown'}
           . Withdraw bank materials before crafting.
         </p>
-        <button onClick={() => set((old) => ({ ...old, bankAsOf: new Date().toISOString() }))}>
-          Mark all bank counts verified
-        </button>
       </div>
       <div className="scroll-x">
         <table className="inventory-table">
           <thead>
             <tr>
-              <th>Item</th>
-              {['Bags', 'Bank', 'Alts', 'Auctions'].map((k) => (
-                <th key={k}>{k}</th>
+              {inventoryColumns.map(([key, label]) => (
+                <th key={key} scope="col" aria-sort={sort.column === key ? (sort.descending ? 'descending' : 'ascending') : undefined}>
+                  <button type="button" onClick={() => sortBy(key)}>
+                    {label}{sort.column === key && <span aria-hidden="true">{sort.descending ? '↓' : '↑'}</span>}
+                  </button>
+                </th>
               ))}
             </tr>
           </thead>
           <tbody>
-            {filtered.slice(page * 12, page * 12 + 12).map((item) => (
-              <tr key={item.id}>
+            {filtered.slice(current * 12, (current + 1) * 12).map(row => (
+              <tr key={row.id}>
                 <td>
                   <span className="item-name">
-                    <IconTile item={item} />
-                    {item.name}
+                    {items[row.id] ? <Tip item={items[row.id]}><IconTile item={items[row.id]} /></Tip> : <IconTile />}
+                    {row.name}
                   </span>
                 </td>
-                {(['bags', 'bank', 'alts', 'auctions'] as const).map((k) => (
-                  <td key={k}>
-                    <input
-                      type="number"
-                      min={0}
-                      aria-label={item.name + ' ' + k}
-                      value={s.inventory[item.id]?.[k] ?? 0}
-                      onChange={(e) => edit(item.id, k, Number(e.target.value))}
-                    />
-                  </td>
+                {inventoryQuantities.map(([key]) => (
+                  <td key={key}>{row[key].toLocaleString()}</td>
                 ))}
               </tr>
             ))}
@@ -256,17 +283,17 @@ export function Inventory({ s, set, report }: Common & { report: (s: string) => 
       {!filtered.length && (
         <p className="empty">
           <PackageOpen />
-          No matching items
+          {owned.length ? 'No owned items match your search.' : 'No holdings recorded yet.'}
         </p>
       )}
       <div className="pagination">
-        <span>{filtered.length} items</span>
-        <button disabled={!page} onClick={() => setPage(page - 1)}>
-          Previous
-        </button>
-        <button disabled={(page + 1) * 12 >= filtered.length} onClick={() => setPage(page + 1)}>
-          Next
-        </button>
+        <span>{filtered.length} {filtered.length === 1 ? 'item' : 'items'}</span>
+        {pages > 1 && (
+          <>
+            <button disabled={!current} onClick={() => setPage(current - 1)}>Previous</button>
+            <button disabled={current + 1 >= pages} onClick={() => setPage(current + 1)}>Next</button>
+          </>
+        )}
       </div>
     </div>
   )

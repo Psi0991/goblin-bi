@@ -12,6 +12,7 @@ import {
   marketSupply,
   netRevenue,
   percentiles,
+  salePricePercentiles,
   production,
   profitSensitivity,
   quote,
@@ -24,7 +25,7 @@ import {
 } from '../src/engine/economics'
 import { allocate } from '../src/engine/portfolio'
 import { parseConfig } from '../src/config'
-import { items as catalogItems, recipes as catalogRecipes, professions, professionBanner } from '../src/data/catalog'
+import { items as catalogItems, recipes as catalogRecipes, professions, professionBanner, recipeBook } from '../src/data/catalog'
 import { createFixtureSnapshot } from '../src/providers/fixture'
 
 const recipe: Recipe = {
@@ -108,6 +109,29 @@ test('sale comparisons use output asks weighted by units, scaled to the full pla
     assert.equal(listedSaleValue([], units, p), null)
     assert.equal(listedSaleValue(output, Number.MAX_SAFE_INTEGER, p), null)
   }
+})
+test('the asking-price curve uses the same quantity-weighted nearest ranks as the price labels', () => {
+  const levels = indexListings([commodity(1, 10, 100000), stack(89, 89 * 110000), commodity(1, 1, 9000000)]).get(1)!
+  const prices = salePricePercentiles(levels)
+  assert.equal(prices.length, 96)
+  assert.deepEqual(prices.slice(0, 11), Array(11).fill(100000))
+  assert.deepEqual(prices.slice(11), Array(85).fill(110000))
+  for (let p = 0; p <= 95; p++) assert.equal(prices[p], weightedPrice(levels, p))
+  assert.deepEqual(salePricePercentiles([commodity(1, 1, 7), commodity(1, 88, 7)]), Array(96).fill(7))
+  assert.deepEqual(salePricePercentiles(undefined), [])
+  assert.deepEqual(salePricePercentiles([]), [])
+})
+test('pinned recipe book covers every profession, including shared spells, enchants and client-only crafts', () => {
+  const coverage = Object.fromEntries(professions.map(p => [p, recipeBook.filter(r => r.profession === p).length]))
+  assert.deepEqual(coverage, { Alchemy: 196, Blacksmithing: 506, Cooking: 133, Enchanting: 262,
+    Engineering: 275, 'First Aid': 32, Fishing: 3, Herbalism: 3, Leatherworking: 593,
+    Mining: 18, Skinning: 3, Tailoring: 471 })
+  assert.equal(new Set(recipeBook.map(r => r.profession + '/' + r.id)).size, recipeBook.length)
+  for (const name of ['Elixir of Strength', 'Elixir of Fortitude']) {
+    assert.ok(catalogRecipes.some(r => r.profession === 'Alchemy' && r.name === name && r.skill === 150))
+  }
+  assert.ok(recipeBook.some(r => r.id === 7418 && r.reason === 'Enchants an existing item'))
+  assert.ok(catalogRecipes.some(r => r.id === 1294289 && r.outputId === 274490))
 })
 test('multiple outputs, thresholds, exact fees and independent sale assumptions', () => {
   const sc = scenario(recipe, items, book, cfg({ minProfit: 25, minRoi: 100 }), 50)
@@ -363,4 +387,15 @@ test('catalog integrity, independent fixtures, known zero and portable configura
     { saleMode: 'median' },
   ])
     assert.throws(() => parseConfig(v))
+})
+
+test('item tooltips preserve effects, equipment details and distinct teaching items', () => {
+  assert.match(catalogItems[250349].description ?? '', /Strength by 10.*30 min/)
+  assert.match(catalogItems[118].description ?? '', /70 to 90 health/)
+  assert.match(catalogItems[2847].itemType ?? '', /Sword/)
+  assert.match(catalogItems[2847].description ?? '', /Strength/)
+  assert.equal(catalogItems[2847].requiredLevel, 4)
+  assert.match(catalogItems[19694].description ?? '', /Bonus armor/)
+  assert.ok(Object.values(catalogItems).every(item => !item.description?.includes('$')))
+  assert.deepEqual(catalogRecipes.find(r => r.outputId === 250349)?.recipeItemIds, [250385])
 })

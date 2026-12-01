@@ -1,5 +1,19 @@
 local _, G = ...
 G.books = {}
+local bookLifetime = 600
+local percentiles = {5, 25, 50, 75, 95}
+
+function G.restoreBooks()
+    G.books = {}
+    if G.db.feeDetected == false then return end
+    local now = time()
+    for id, book in pairs(G.db.marketBooks or {}) do
+        if type(book) == "table" and book.fee == G.db.fee and not book.purchased and type(book.at) == "number" and
+            book.at <= now and now - book.at <= bookLifetime and type(book.levels) == "table" then
+            G.books[id] = {at = book.at, levels = book.levels, full = book.full}
+        end
+    end
+end
 
 function G.observeVendor()
     if not C_MerchantFrame or not GetMerchantItemID or not GetMerchantNumItems then return end
@@ -14,7 +28,7 @@ end
 
 local function reference(id, percentile)
     local book = G.books[id]
-    if book and time() - book.at <= 600 then
+    if book and time() - book.at <= bookLifetime then
         if percentile and not book.full then return nil, "partial depth" end
         local value = percentile and G.weightedPrice(book.levels, percentile)
             or (book.levels[1] and book.levels[1].unit)
@@ -61,11 +75,33 @@ function G.setBook(id, levels, full)
         return (a.auctionID or 0) < (b.auctionID or 0)
     end)
     G.books[id] = { at = time(), levels = levels, full = full }
+    if G.db.feeDetected == false then return end
+    G.db.marketBooks = G.db.marketBooks or {}
+    G.db.marketBooks[id] = { at = time(), levels = levels, full = full, fee = G.db.fee }
+end
+
+local function materialCash(id, missing, price)
+    if missing == 0 then return 0, 0 end
+    local book = G.books[id]
+    if not book or time() - book.at > bookLifetime then
+        local estimate = price and price * missing
+        return estimate, estimate
+    end
+    local offer = G.db.vendors[id]
+    local vendor = offer and time() - offer.at < 86400 and offer.copper or nil
+    if not book.costs or book.vendor ~= vendor then book.costs, book.vendor = {}, vendor end
+    local purchase = book.costs[missing]
+    if purchase == nil then
+        local cash, _, units = G.purchaseCost(book.levels, missing, vendor)
+        purchase = cash and {cash = cash, consumed = math.floor(cash * (missing / units) + 0.5)} or false
+        book.costs[missing] = purchase
+    end
+    if purchase then return purchase.cash, purchase.consumed end
 end
 
 function G.evaluate(r, quantity, percentile)
     local sale, saleSource = G.price(r.output, false)
-    local cost, cash, ownedCrafts = 0, 0, math.huge
+    local cost, cash, batchCost, ownedCrafts = 0, 0, 0, math.huge
     local mats = {}
     for _, mat in ipairs(r.reagents) do
         local price, source = G.price(mat.id, true, percentile)
@@ -74,32 +110,55 @@ function G.evaluate(r, quantity, percentile)
         local missing = math.max(0, need - stock.owned - stock.transit)
         ownedCrafts = math.min(ownedCrafts, math.floor(stock.owned / mat.quantity))
         cost = cost and price and cost + price * mat.quantity
-        if missing > 0 then cash = cash and price and cash + price * missing end
+        local outlay, consumed = materialCash(mat.id, missing, price)
+        cash = cash and outlay and cash + outlay
+        batchCost = batchCost and price and consumed and batchCost + consumed + (need - missing) * price
         mats[#mats + 1] = { id = mat.id, stock = stock, missing = missing, need = need, price = price, source = source }
     end
     local metrics = G.economics(r.quantity, sale, G.db.fee, cost)
+    local batchProfit = quantity == 0 and 0 or (metrics and batchCost and metrics.netRevenue * quantity - batchCost)
     return { recipe = r, mats = mats, sale = sale, saleSource = saleSource, cost = cost,
-        cash = cash, owned = ownedCrafts, profit = metrics and metrics.profit,
+        cash = cash, batchProfit = batchProfit, owned = ownedCrafts, profit = metrics and metrics.profit,
         roi = metrics and metrics.roi, breakEven = metrics and metrics.breakEven }
 end
 
--- Theoretical quantity at the displayed unit references, including owned and
--- already purchased materials. The purchase flow separately checks actual depth.
-function G.affordable(row, money)
+function G.affordable(row, money, limit)
     local function fits(n)
         local sum = 0
         for i, mat in ipairs(row.mats) do
             local missing = math.max(0, row.recipe.reagents[i].quantity*n - mat.stock.owned - mat.stock.transit)
-            if missing > 0 and not mat.price then return false end
-            if missing > 0 then sum = sum + missing * mat.price end
-            if sum > money then return false end
+            local purchase = materialCash(mat.id, missing, mat.price)
+            if not purchase or sum + purchase > money then return false end
+            sum = sum + purchase
         end
         return true
     end
-    local low, high = 0, 10000
+    local low, high = 0, limit or G.db.maxBatch or 100
     while low < high do
         local mid = math.ceil((low + high)/2)
         if fits(mid) then low = mid else high = mid - 1 end
     end
     return low
+end
+
+-- Hold the sale price fixed and vary the cost of one craft.
+function G.profitSensitivity(row)
+    if row.profit == nil then return nil, "No price" end
+    local netSale = row.profit + row.cost
+    local values = {}
+    for i, percentile in ipairs(percentiles) do
+        local cost = 0
+        for _, mat in ipairs(row.recipe.reagents) do
+            local price = G.price(mat.id, true, percentile)
+            if price == nil then
+                for j, percent in ipairs({90, 95, 100, 105, 110}) do
+                    values[j] = netSale - math.floor(row.cost * percent / 100 + 0.5)
+                end
+                return values, "±10%"
+            end
+            cost = cost + price * mat.quantity
+        end
+        values[i] = netSale - cost
+    end
+    return values, "P5–95"
 end

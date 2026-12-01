@@ -47,6 +47,8 @@ def main():
             lines.append(f'assert(result.{key} == {case[key]}, {label})')
     extra = json.dumps((root / "addon/tests/behavior.lua").as_posix())
     lines.append(f'assert(loadfile({extra}))(G, folder)')
+    panel = json.dumps((root / "addon/tests/batch-panel.lua").as_posix())
+    lines.append(f'assert(loadfile({panel}))(G, folder)')
     source = "\n".join(lines)
     if args.library:
         run_with_library(args.library, source)

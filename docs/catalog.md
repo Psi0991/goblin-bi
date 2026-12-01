@@ -1,26 +1,28 @@
 # Forever game data and artwork
 
-The bundled English catalogue contains **1,578 recipes and 2,000 distinct items** across crafting, gathering and disenchanting. Item records, crafting yields, cast times and cooldowns use the Forever product `wowf`, build **1.60.1.71139**.
+The bundled English recipe book contains **2,495 profession entries** for the Forever product `wowf`, build **1.60.1.71139**. The auction model covers **1,579 crafts** and the market item catalog contains **2,001 distinct items** across crafting, gathering and disenchanting. The other 916 recipe entries include their known materials and the reason auction profit is unavailable.
 
-| Profession | Recipes | Profession | Recipes |
-| --- | ---: | --- | ---: |
-| Alchemy | 179 | Fishing | 3 |
-| Blacksmithing | 318 | Herbalism | 3 |
-| Cooking | 129 | Leatherworking | 356 |
-| Enchanting | 32 | Mining | 17 |
-| Engineering | 213 | Skinning | 3 |
-| First Aid | 32 | Tailoring | 293 |
+| Profession | Recipe book | Auction model | Profession | Recipe book | Auction model |
+| --- | ---: | ---: | --- | ---: | ---: |
+| Alchemy | 196 | 179 | Fishing | 3 | 3 |
+| Blacksmithing | 506 | 318 | Herbalism | 3 | 3 |
+| Cooking | 133 | 129 | Leatherworking | 593 | 357 |
+| Enchanting | 262 | 32 | Mining | 18 | 17 |
+| Engineering | 275 | 213 | Skinning | 3 | 3 |
+| First Aid | 32 | 32 | Tailoring | 471 | 293 |
 
 ## Sources and selection
 
-- The importer joins the build-pinned Wago DB2 exports of the Blizzard game tables. Every included craft belongs to the corresponding `SkillLineAbility` and has one unambiguous create-item effect. The product ID and quantity come from `SpellEffect`, and the reagent bill comes from `SpellReagents`. [Forever SpellEffect table](https://wago.tools/db2/SpellEffect?build=1.60.1.71139)
-- The MIT-licensed Profit project supplies a candidate recipe index, requirements and corroboration for vendor availability. Its pinned export is from **1.60.1.70888**. The importer checks every candidate’s profession, ingredients, product and yield against build 71139. It skips conflicting records. Trainer and recipe-item acquisition, station requirements, tools and skill requirements come from that reference. The importer identifies inferred trainer acquisition. [Pinned Profit source](https://github.com/ExcEssIv3/profit/tree/bbf0b653f8c14544e77d261fc2cb8b4606656b69) · [Source license](https://github.com/ExcEssIv3/profit/blob/bbf0b653f8c14544e77d261fc2cb8b4606656b69/LICENSE)
+- The importer joins the build-pinned Wago DB2 exports of the Blizzard game tables. It checks all 12 profession skill lines for item creation, enchant effects and actions with reagents, then combines these candidates with the pinned recipe reference. Each profession/spell pair appears once. This adds ten client crafts absent from the reference, including Leatherworking's Centaur Hoofwarmers. Auction modeling requires a verified output and ingredient bill. [Forever SpellEffect table](https://wago.tools/db2/SpellEffect?build=1.60.1.71139)
+- The MIT-licensed Profit project supplies a candidate recipe index, requirements and corroboration for vendor availability. Its pinned export is from **1.60.1.70888**. The importer checks every candidate’s profession, ingredients, product and yield against build 71139. The recipe book flags conflicting records. Trainer and recipe-item acquisition, station requirements, tools and skill requirements come from that reference. The importer identifies inferred trainer acquisition. [Pinned Profit source](https://github.com/ExcEssIv3/profit/tree/bbf0b653f8c14544e77d261fc2cb8b4606656b69) · [Source license](https://github.com/ExcEssIv3/profit/blob/bbf0b653f8c14544e77d261fc2cb8b4606656b69/LICENSE)
 - `Item` supplies texture FileDataIDs. `ItemSparse` supplies localized names, stack limits, quality, base vendor values and binding. The importer exposes vendor buy prices only for items identified as unlimited vendor stock in the reference. A vendor unit price uses base buy price divided by vendor pack size. The pack size is also recorded. Reputation discounts, vendor access and current stock can differ in play. [Forever ItemSparse table](https://wago.tools/db2/ItemSparse?build=1.60.1.71139)
 - `SpellMisc` and `SpellCastTimes` supply base casting time. `SpellCooldowns` supplies personal and category recovery time, and `SpellCategories` identifies shared cooldown groups. The larger duration constrains a single recipe. A category ID links the recipes that compete for a shared cooldown. `ItemXItemEffect`, `ItemEffect`, `Spell`, `SpellName`, `SpellEffect` and `SpellDuration` supply effect names and supported numeric tooltip summaries. [Forever SpellCooldowns table](https://wago.tools/db2/SpellCooldowns?build=1.60.1.71139)
 
+Item tooltips combine client flavor text, gear properties and on-use, equip or hit effects. Fixed values, restoration ranges and timed effects come from the pinned spell records. Effects with unsupported client expressions use their spell name. Equipment bonus labels follow the item modifier identifiers. [Item modifier enumeration](https://github.com/TrinityCore/TrinityCore/blob/master/src/server/game/Entities/Item/ItemTemplate.h)
+
 Fishing, Herbalism and Skinning each have three camp crafts in the client tables. Their starter recipes unlock at skill 20. The importer resolves the higher-tier blueprints through their learn-spell item effects and reads the skill requirements from the blueprints. [Fishing profession and recipe records](https://www.wowhead.com/forever/item=279966/fishing-hut)
 
-The importer reports omitted spells, including direct enchant services, item recharges, bound outputs, conflicting reagent bills and unconfirmed yields. For a zero-base create-item effect with zero variance, a matching single-item yield in the reference confirms the quantity. Mining includes smelting.
+Direct enchant services, item recharges, bound outputs, conflicting reagent bills and unconfirmed yields remain searchable. Some client records are incomplete, so the book alone cannot confirm whether a character can learn a spell on a live realm. For a zero-base create-item effect with zero variance, a matching single-item yield in the reference confirms the quantity. Mining includes smelting.
 
 ## Gathering and disenchanting
 
@@ -41,7 +43,7 @@ python tools/import-game-data.py --fetch
 python tools/import-game-data.py
 ```
 
-The first command downloads the exact source tables and pinned reference to `tools/.catalog-cache/`. The second rebuilds all 12 professions offline from those inputs. Both write `web/src/data/game.json`. Each build verifies the input hashes recorded in `inputs.json`. The shipped fingerprints also appear in `tools/catalog-inputs.json`. The script prints the output digest and omitted spell IDs. The shipped catalogue's digest is `cd8aad3496b754d3b4d00007057e42ccea26510f5279429a5712f4d81be1fbb1`. Use `--output` and repeatable `--profession` arguments to build a separate subset.
+The first command downloads the exact source tables and pinned reference to `tools/.catalog-cache/`. The second rebuilds all 12 professions offline from those inputs. Both write `web/src/data/game.json`. Each build verifies the input hashes recorded in `inputs.json`. The shipped fingerprints also appear in `tools/catalog-inputs.json`. The script prints modeled and reference-only counts and the output digest. The shipped catalogue's digest is `2b34f0bc0e4081e295bf589f0a13e4173350b24b9cb5b9c33355341ccca36ab9`. Use `--output` and repeatable `--profession` arguments to build a separate subset.
 
 ## Workbench banners
 

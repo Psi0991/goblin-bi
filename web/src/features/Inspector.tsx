@@ -10,7 +10,7 @@ import {
   ScanLine,
   Timer,
 } from 'lucide-react'
-import { items, recipes } from '../data/catalog'
+import type { Item } from '../data/catalog'
 import { amount, dateLabel, DaysOfSupply, IconTile, Money, Numeric, pct, Tip, vendorPrice } from '../components/Display'
 import { Curve } from '../components/Curve'
 import { SalePrices } from '../components/SalePrices'
@@ -33,6 +33,7 @@ import { type MarketSnapshot } from '../providers/market'
 import { Check as Toggle, type Setter } from './Controls'
 
 export function Inspector({
+  items, synced, cooldownSynced,
   r,
   curve,
   sensitivity,
@@ -47,6 +48,9 @@ export function Inspector({
   withinBudget,
   report,
 }: {
+  items: Record<number, Item>
+  synced: boolean
+  cooldownSynced: boolean
   r: Recipe
   curve: Scenario[]
   sensitivity: ReturnType<typeof profitSensitivity>
@@ -74,7 +78,7 @@ export function Inspector({
   const item = items[r.outputId],
     sc = curve.find((x) => x.p === s.percentile)!,
     count = Math.min(qty ?? plan.recommended, s.maxBatch)
-  const detail = useMemo(() => batch(r, items, book, s, count), [r, book, s, count])
+  const detail = useMemo(() => batch(r, items, book, s, count), [r, items, book, s, count])
   const rows = book.get(r.outputId) ?? []
   const { listed, demand } = supply
   const from = rows
@@ -120,7 +124,7 @@ export function Inspector({
     ),
   ].join('\n')
   const itemTip = (id: number, large = false) => (
-    <Tip item={items[id]} book={book} demand={snapshot.demand?.[id]} recipes={recipes}>
+    <Tip item={items[id]} book={book} recipe={large ? r : undefined}>
       <IconTile item={items[id]} large={large} />
     </Tip>
   )
@@ -589,6 +593,7 @@ export function Inspector({
       )}
       <div className="inspect-block preferences">
         <Toggle
+          disabled={synced}
           checked={s.known.includes(r.id)}
           onChange={(v) =>
             set((old) => ({
@@ -622,6 +627,7 @@ export function Inspector({
               min="0"
               max="500"
               value={plan.cooldownLimit ?? 1}
+              readOnly={cooldownSynced}
               onChange={(e) => {
                 const n = +e.target.value
                 if (Number.isInteger(n) && n >= 0 && n <= 500)

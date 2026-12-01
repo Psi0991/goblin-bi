@@ -1,7 +1,6 @@
 local _, G = ...
 
-local function learnedRecipe(id)
-    local info = C_TradeSkillUI.GetRecipeInfo(id)
+local function learnedRecipe(id, info)
     if not info or not info.learned or info.isDummyRecipe or info.isGatheringRecipe or info.isRecraft then return end
     local spec = C_TradeSkillUI.GetRecipeSchematic(id, false)
     if not spec or not spec.outputItemID or not spec.quantityMin or spec.quantityMin < 1 then return end
@@ -27,7 +26,7 @@ local function learnedRecipe(id)
     end
     return { id = id, output = spec.outputItemID, quantity = spec.quantityMin, name = info.name,
         reagents = reagents, observed = time(), cooldownKnown = C_TradeSkillUI.GetRecipeCooldown ~= nil,
-        readyAt = remaining and remaining > 0 and time() + remaining or nil,
+        readyAt = remaining and remaining > 0 and time() + math.ceil(remaining) or nil,
         charges = maxCharges and maxCharges > 0 and charges or nil }
 end
 
@@ -43,15 +42,20 @@ function G.captureProfession()
     if not profession or not profession.professionID then return end
     local ids = api.GetAllRecipeIDs()
     if not ids or #ids == 0 then return end
-    local scanned = {}
+    local scanned, known = {}, {}
     for _, id in ipairs(ids) do
-        local r = learnedRecipe(id)
+        local info = api.GetRecipeInfo(id)
+        if not info then return end -- The client has not populated the full list yet.
+        if info.learned and not info.isDummyRecipe then known[id] = true end
+        local r = learnedRecipe(id, info)
         if r then
             r.profession = profession.professionID
             scanned[id] = r
         end
     end
-    if not next(scanned) then return end
+    G.db.professions = G.db.professions or {}
+    G.db.professions[profession.professionID] = {name = profession.professionName,
+        skill = profession.skillLevel, known = known, at = time()}
     for id, r in pairs(G.db.recipes) do
         if r.profession == profession.professionID and not scanned[id] then G.db.recipes[id] = nil end
     end

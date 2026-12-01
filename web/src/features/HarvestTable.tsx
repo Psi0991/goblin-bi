@@ -1,10 +1,10 @@
 import { useMemo, useState, type RefObject } from 'react'
 import { ChevronLeft, ChevronRight, Search } from 'lucide-react'
-import { recipes, type Harvest } from '../data/catalog'
+import type { Harvest } from '../data/catalog'
 import { netRevenue, type Book } from '../engine/economics'
 import type { MarketSnapshot } from '../providers/snapshot'
 import { DaysOfSupply, IconTile, Money, Numeric, Tip } from '../components/Display'
-import { SalePrices } from '../components/SalePrices'
+import { SalePrices, saleCurveDescription } from '../components/SalePrices'
 import { harvestRows, type HarvestSort } from './harvestMarket'
 
 interface Props {
@@ -46,7 +46,7 @@ export function HarvestTable({ profession, entries, book, snapshot, feeBps, dema
 
   function sortHeader(key: HarvestSort) {
     return <th scope="col" aria-sort={sort === key ? descending ? 'descending' : 'ascending' : undefined}>
-      <button onClick={() => {
+      <button title={key === 'price' ? saleCurveDescription : undefined} onClick={() => {
         setDescending(key === sort ? !descending : key !== 'name' && key !== 'days')
         setSort(key)
         setPage(0)
@@ -80,7 +80,7 @@ export function HarvestTable({ profession, entries, book, snapshot, feeBps, dema
         {sortHeader('listed')}{sortHeader('demand')}{sortHeader('days')}</tr></thead>
       <tbody>{rows.slice(current * pageSize, (current + 1) * pageSize).map(row =>
         <tr key={row.item.id}>
-          <td><Tip item={row.item} book={book} demand={row.demand} recipes={recipes}>
+          <td><Tip item={row.item}>
             <span className="harvest-item"><IconTile item={row.item} /><span>{row.item.name}<small>{row.category}</small></span></span>
           </Tip></td>
           <td><SalePrices listings={book.get(row.item.id)} /></td><td><Money value={row.price === null ? null : netRevenue(row.price, feeBps)} /></td>

@@ -3,6 +3,7 @@ import argparse
 import csv
 import hashlib
 import json
+import re
 from collections import defaultdict
 from pathlib import Path
 from urllib.request import Request, urlopen
@@ -18,8 +19,6 @@ QUALITIES = ("Poor", "Common", "Uncommon", "Rare", "Epic", "Legendary", "Artifac
 PROFESSIONS = {"Alchemy": 171, "Blacksmithing": 164, "Cooking": 185, "Enchanting": 333,
                "Engineering": 202, "First Aid": 129, "Fishing": 356, "Herbalism": 182,
                "Leatherworking": 165, "Mining": 186, "Skinning": 393, "Tailoring": 197}
-# The pinned reference omits these entire skill lines. Use their fixed-output client crafts directly.
-CLIENT_ONLY = {"Fishing", "Herbalism", "Skinning"}
 # Starter camp crafts unlock at 20. Later tiers are learned from profession-ranked blueprints.
 STARTER_CAMP_CRAFTS = {1229517, 1229705, 1229745}  # Camp Chair, Incense Candle, Fish Bowl
 # Currency and quality frame IDs resolved against the wow.export local CASC listfile.
@@ -82,24 +81,66 @@ def duration_label(milliseconds):
     return f"{sec} sec"
 
 
-def effect_label(name, raw, effects, duration):
-    # Summarize numeric facts only when the effect's shape supports it. Keep a
-    # native spell name for other effects, including conditionals and triggers.
-    base = {int(row["EffectIndex"]): float(row["EffectBasePointsF"]) for row in effects}
-    first = base.get(0, 0)
-    lower = raw.lower()
-    label = name
-    if first > 0 and "agility by $s1" in lower and "critical hit by $s2%" in lower and 1 in base:
-        label = f"+{first:g} Agility, +{base[1]:g}% critical strike chance"
-    elif first > 0 and ("spell damage by" in lower or "by magical spells and effects by" in lower):
-        label = f"Up to +{first:g} spell damage"
-    elif first > 0 and "maximum health by $s1" in lower:
-        label = f"+{first:g} maximum health"
-    elif first > 0 and "$s1 mana every 5 sec" in lower:
-        label = f"{first:g} mana per 5 seconds"
-    if duration > 0 and "$d" in raw:
-        label += f" · {duration_label(duration)}"
-    return label
+def spell_description(spell, spells, effects, misc, durations, seen=()):
+    """Resolve fixed client tooltip values; leave unsupported expressions to the caller."""
+    if spell in seen or len(seen) >= 5:
+        return ""
+    raw = spells.get(spell, {}).get("Description_lang", "")
+    def duration(sid):
+        index = int(misc.get(sid, {}).get("DurationIndex", 0))
+        return int(durations.get(index, {}).get("Duration", 0))
+    def replace(match):
+        sid = int(match["spell"] or spell)
+        kind = match["kind"]
+        if kind == "d" and duration(sid) > 0:
+            return duration_label(duration(sid))
+        index = int(match["index"] or 1) - 1
+        row = next((r for r in effects.get(sid, []) if int(r["EffectIndex"]) == index), None)
+        if not row or float(row["EffectRealPointsPerLevel"]) or float(row["Coefficient"]):
+            return match[0]
+        base = abs(float(row["EffectBasePointsF"]))
+        variance = abs(float(row["Variance"]))
+        period = int(row["EffectAuraPeriod"])
+        if kind == "s" and base:
+            if variance:
+                return f"{round(base * (1 - variance / 2))} to {round(base * (1 + variance / 2))}"
+            return f"{base:g}"
+        if kind == "o" and base and not variance and period > 0 and duration(sid) > 0:
+            return f"{base * (duration(sid) // period):g}"
+        if kind == "t" and period > 0:
+            return f"{period / 1000:g}"
+        return match[0]
+    raw = re.sub(r"\$@spelldesc(\d+)", lambda m: spell_description(int(m[1]), spells, effects, misc, durations, (*seen, spell)) or m[0], raw)
+    # The drinking tooltip totals a fixed five-second mana rate over its duration.
+    if "${($s1/5)*$d}" in raw and duration(spell) > 0:
+        rate = next((r for r in effects.get(spell, []) if r["EffectIndex"] == "0"), None)
+        if rate and not any(float(rate[k]) for k in ("Variance", "EffectRealPointsPerLevel", "Coefficient")):
+            total = float(rate["EffectBasePointsF"]) * duration(spell) / 5000
+            raw = raw.replace("${($s1/5)*$d}", f"{total:g}")
+    raw = re.sub(r"\$(?P<spell>\d+)?(?P<kind>[sdot])(?P<index>\d*)\b", replace, raw)
+    return " ".join(raw.split()) if "$" not in raw and "|" not in raw else ""
+
+
+ITEM_CLASSES = {0: "Consumable", 1: "Bag", 2: "Weapon", 4: "Armor", 6: "Projectile",
+                7: "Trade goods", 9: "Recipe", 11: "Quiver", 12: "Quest item", 15: "Miscellaneous"}
+ITEM_SUBCLASSES = {
+    0: {1: "Potion", 2: "Elixir", 3: "Flask", 5: "Food & drink", 6: "Item enhancement", 7: "Bandage"},
+    2: {0: "Axe", 1: "Two-handed axe", 3: "Gun", 4: "Mace", 5: "Two-handed mace", 6: "Polearm",
+        7: "Sword", 8: "Two-handed sword", 13: "Fist weapon", 14: "Weapon", 15: "Dagger", 19: "Wand"},
+    4: {1: "Cloth", 2: "Leather", 3: "Mail", 4: "Plate", 6: "Shield"},
+    7: {1: "Parts", 5: "Cloth", 6: "Leather", 7: "Metal & stone", 8: "Cooking ingredient",
+        9: "Herb", 10: "Elemental reagent", 12: "Enchanting material"},
+}
+EQUIP_SLOTS = {1: "Head", 2: "Neck", 3: "Shoulder", 4: "Shirt", 5: "Chest", 6: "Waist",
+               7: "Legs", 8: "Feet", 9: "Wrist", 10: "Hands", 11: "Finger", 12: "Trinket",
+               13: "One-hand", 15: "Ranged", 16: "Back", 19: "Tabard", 20: "Chest", 21: "Main hand",
+               22: "Off hand", 23: "Held in off-hand", 25: "Thrown", 26: "Ranged"}
+STAT_NAMES = {3: "Agility", 4: "Strength", 5: "Intellect", 6: "Spirit", 7: "Stamina",
+              12: "Defense", 13: "Dodge", 14: "Parry", 15: "Block", 31: "Hit", 32: "Critical strike",
+              38: "Attack power", 39: "Ranged attack power", 41: "Spell healing", 42: "Spell damage",
+              43: "Mana regeneration", 45: "Spell power", 50: "Bonus armor", 51: "Fire resistance",
+              52: "Frost resistance", 53: "Holy resistance", 54: "Shadow resistance",
+              55: "Nature resistance", 56: "Arcane resistance"}
 
 
 def icon_family(name, class_id, subclass):
@@ -143,16 +184,16 @@ def generate(cache, build, professions):
         if int(row["DifficultyID"]) == 0:
             effects[int(row["SpellID"])].append(row)
     item_effects = by_id(table("ItemEffect"))
-    on_use = defaultdict(list)
+    item_spells = defaultdict(list)
     taught_by = defaultdict(list)
     for row in table("ItemXItemEffect"):
         effect = item_effects.get(int(row["ItemEffectID"]))
-        if effect and effect["TriggerType"] == "0":
-            on_use[int(row["ItemID"])].append(int(effect["SpellID"]))
+        if effect and effect["TriggerType"] in ("0", "1", "2"):
+            item_spells[int(row["ItemID"])].append((effect["TriggerType"], int(effect["SpellID"])))
         elif effect and effect["TriggerType"] == "6":
             taught_by[int(effect["SpellID"])].append(int(row["ItemID"]))
 
-    recipes, items, skipped = [], {}, []
+    recipes, items, catalog_only = [], {}, []
 
     def make_item(item_id):
         static = sparse[item_id]
@@ -171,62 +212,95 @@ def generate(cache, build, professions):
             count = max(1, int(static["VendorStackCount"]))
             price = int(static["BuyPrice"])
             record.update(vendorBuy=price // count if price % count == 0 else price / count, vendorPackSize=count)
+        cls, sub = int(details["ClassID"]), int(details["SubclassID"])
+        kind = ITEM_SUBCLASSES.get(cls, {}).get(sub) or ITEM_CLASSES.get(cls, "Item")
+        slot = EQUIP_SLOTS.get(int(static["InventoryType"]))
+        record["itemType"] = f"{kind} · {slot}" if slot else kind
+        level = int(static["RequiredLevel"])
+        if level > 1:
+            record["requiredLevel"] = level
         labels = []
-        for spell in sorted(set(on_use[item_id])):
-            name_row = names.get(spell, {})
-            if not name_row.get("Name_lang"):
-                continue
-            description = spells.get(spell, {}).get("Description_lang", "")
-            duration_id = int(misc.get(spell, {}).get("DurationIndex", 0))
-            duration = int(durations.get(duration_id, {}).get("Duration", 0))
-            labels.append(effect_label(name_row["Name_lang"], description, effects[spell], duration))
+        if cls in (2, 4):
+            labels.append(f'Item level {static["ItemLevel"]}')
+            if int(static["Bonding"]) == 2:
+                labels.append("Binds when equipped")
+            stats = [STAT_NAMES[key] for i in range(10)
+                     if (key := int(static[f"StatModifier_bonusStat_{i}"])) in STAT_NAMES
+                     and int(static[f"StatPercentEditor_{i}"]) > 0]
+            if stats:
+                labels.append("Bonuses: " + ", ".join(stats))
+            if cls == 2 and int(static["ItemDelay"]) > 0:
+                labels.append(f'Weapon speed {int(static["ItemDelay"]) / 1000:.2f}')
+        if int(static["ContainerSlots"]) > 0:
+            labels.append(f'{static["ContainerSlots"]} slots')
+        for trigger, spell in sorted(set(item_spells[item_id])):
+            description = spell_description(spell, spells, effects, misc, durations) or names.get(spell, {}).get("Name_lang")
+            if description:
+                prefix = {"0": "Use", "1": "Equip", "2": "Chance on hit"}[trigger]
+                labels.append(f"{prefix}: {description}")
+        flavor = static["Description_lang"].strip()
+        if flavor and "$" not in flavor and "|" not in flavor:
+            labels.append(flavor)
         if labels:
-            record["description"] = " / ".join(labels)
+            record["description"] = "\n".join(labels)
         return record
 
-    candidates = [(r["profession"], r["spell"], r) for r in ref["recipes"] if r["profession"] in professions]
-    client_lines = {PROFESSIONS[p]: p for p in professions if p in CLIENT_ONLY}
+    candidates = {(r["profession"], r["spell"]): r for r in ref["recipes"] if r["profession"] in professions}
+    client_lines = {PROFESSIONS[p]: p for p in professions}
     for line, spell in sorted(eligible):
-        if line in client_lines and any(int(e["Effect"]) == 24 for e in effects[spell]):
-            candidates.append((client_lines[line], spell, None))
-
-    for profession, spell, seed in candidates:
-        create = [row for row in effects[spell] if int(row["Effect"]) == 24]
-        row = ingredients.get(spell)
-        if (PROFESSIONS[profession], spell) not in eligible or len(create) != 1 or not row:
-            skipped.append((spell, "unresolved craft effect"))
+        if line not in client_lines:
             continue
-        output = int(create[0]["EffectItemType"])
-        count = float(create[0]["EffectBasePointsF"])
+        # Include item creation, direct enchants and profession actions with an item bill.
+        row = ingredients.get(spell, {})
+        if (any(int(e["Effect"]) in (24, 53, 54, 156, 157, 166) for e in effects[spell])
+                or any(int(row.get(f"ReagentCount_{i}", 0)) > 0 for i in range(8))):
+            candidates.setdefault((client_lines[line], spell), None)
+
+    for (profession, spell), seed in candidates.items():
+        create = [row for row in effects[spell] if int(row["Effect"]) == 24]
+        row = ingredients.get(spell, {})
+        reagents = [{"itemId": int(row[f"Reagent_{i}"]), "quantity": int(row[f"ReagentCount_{i}"])}
+                    for i in range(8) if int(row.get(f"ReagentCount_{i}", 0)) > 0]
+        output = int(create[0]["EffectItemType"]) if len(create) == 1 else None
+        count = float(create[0]["EffectBasePointsF"]) if len(create) == 1 else 0.0
         product = seed["makes"] if seed else None
         # A zero-base create-item effect can produce one item. Require independent yield confirmation.
         if count == 0 and product and product["count"] == 1:
             count = 1.0
-        if (count <= 0 or not count.is_integer() or float(create[0]["Variance"]) != 0
-            or (seed and (not product or output != product["item"] or count != product["count"]))):
-            skipped.append((spell, "unverified or variable output"))
-            continue
-        reagents = [{"itemId": int(row[f"Reagent_{i}"]), "quantity": int(row[f"ReagentCount_{i}"])}
-                    for i in range(8) if int(row[f"ReagentCount_{i}"]) > 0]
         ids = [output, *(r["itemId"] for r in reagents)]
-        if any(r["itemId"] == output for r in reagents):
-            skipped.append((spell, "recharges an existing item"))
-            continue
-        if not reagents or any(i not in item_base or not sparse.get(i, {}).get("Display_lang") for i in ids):
-            skipped.append((spell, "incomplete item records"))
-            continue
-        if int(sparse[output]["Bonding"]) in (1, 4):
-            skipped.append((spell, "binds on pickup or quest item"))
-            continue
-        # Curated corrections from the pinned reference may precede DB2 hotfixes.
-        if seed and sorted((r["itemId"], r["quantity"]) for r in reagents) != sorted((r["item"], r["count"]) for r in seed["reagents"]):
-            skipped.append((spell, "conflicting reagents"))
-            continue
-        for item_id in ids:
-            if item_id not in items:
-                items[item_id] = make_item(item_id)
-        recipe = {"id": spell, "name": names[spell]["Name_lang"], "profession": profession,
-                  "outputId": output, "outputQty": int(count), "reagents": reagents}
+        name = names.get(spell, {}).get("Name_lang") or (seed and seed["name"]) or f"Spell #{spell}"
+        reason = None
+        if (PROFESSIONS[profession], spell) not in eligible:
+            reason = "Profession unconfirmed in this build"
+        elif not create and any(int(e["Effect"]) in (53, 54) for e in effects[spell]):
+            reason = "Enchants an existing item"
+        elif len(create) != 1:
+            reason = "No single auctionable output"
+        elif (count <= 0 or not count.is_integer() or float(create[0]["Variance"]) != 0
+              or (seed and (not product or output != product["item"] or count != product["count"]))):
+            reason = "Variable or unconfirmed yield"
+        elif any(r["itemId"] == output for r in reagents):
+            reason = "Recharges an existing item"
+        elif not reagents or any(i not in item_base or not sparse.get(i, {}).get("Display_lang") for i in ids):
+            reason = "Incomplete client data"
+        elif int(sparse[output]["Bonding"]) in (1, 4):
+            reason = "Bound or quest output"
+        elif seed and sorted((r["itemId"], r["quantity"]) for r in reagents) != sorted((r["item"], r["count"]) for r in seed["reagents"]):
+            reason = "Conflicting reagent records"
+        recipe = {"id": spell, "name": name, "profession": profession, "reagents": reagents}
+        if seed and seed["skill"]["learn"] is not None:
+            recipe["skill"] = seed["skill"]["learn"]
+        if reason:
+            recipe["reason"] = reason
+            if output and reason in ("Bound or quest output", "Conflicting reagent records", "Incomplete client data"):
+                recipe.update(outputId=output, outputQty=int(count))
+            catalog_only.append(recipe)
+        else:
+            for item_id in ids:
+                if item_id not in items:
+                    items[item_id] = make_item(item_id)
+            recipe.update(outputId=output, outputQty=int(count))
+            recipes.append(recipe)
         metadata = misc.get(spell, {})
         icon = int(metadata.get("SpellIconFileDataID", 0))
         if icon:
@@ -240,7 +314,6 @@ def generate(cache, build, professions):
         cat = int(cats.get(spell, {}).get("Category", 0))
         if shared and cat:
             recipe["cooldownGroup"] = f"category-{cat}"
-        recipes.append(recipe)
         if seed is None:
             blueprints = sorted(i for i in taught_by[spell] if i in sparse
                                 and int(sparse[i]["RequiredSkill"]) == PROFESSIONS[profession])
@@ -251,8 +324,6 @@ def generate(cache, build, professions):
             elif spell in STARTER_CAMP_CRAFTS:
                 recipe["skill"] = 20
             continue
-        if seed["skill"]["learn"] is not None:
-            recipe["skill"] = seed["skill"]["learn"]
         sources = []
         recipe_items = [r["item"] for r in seed["recipe_items"]]
         if recipe_items:
@@ -270,10 +341,12 @@ def generate(cache, build, professions):
             recipe["station"] = seed["station"]
         if sources:
             recipe["acquisition"] = " · ".join(sources)
-    if len({r["id"] for r in recipes}) != len(recipes):
-        raise ValueError("Duplicate spell IDs")
-    if not recipes or any(not any(r["profession"] == p for r in recipes) for p in professions):
-        raise ValueError("No qualifying recipes found for a requested profession")
+    records = recipes + catalog_only
+    if (len(records) != len(candidates)
+            or {(r["profession"], r["id"]) for r in records} != candidates.keys()):
+        raise ValueError("Every candidate recipe must appear exactly once in the catalog")
+    if set(professions) != {r["profession"] for r in records}:
+        raise ValueError("Missing profession in the catalog")
     harvests = {}
     groups = json.loads((ROOT / "tools/harvest-sources.json").read_text(encoding="utf-8"))
     for profession in professions:
@@ -295,10 +368,19 @@ def generate(cache, build, professions):
                         raise ValueError(f"Conflicting harvest entry {item_id} in {profession}")
                     row["sources"].append(source)
         harvests[profession] = sorted(by_item.values(), key=lambda row: items[row["itemId"]]["name"])
+    # Reference-only materials need a readable label, without adding unverified items to inventory.
+    material_names = {}
+    for recipe in catalog_only:
+        for i in [recipe.get("outputId"), *(r["itemId"] for r in recipe["reagents"])]:
+            if i and i not in items:
+                name = sparse.get(i, {}).get("Display_lang") or ref["items"].get(str(i), {}).get("name")
+                if name:
+                    material_names[i] = name
     interface = {**INTERFACE, **{p: int(skill_lines[PROFESSIONS[p]]["SpellIconFileID"]) for p in professions}}
     return {"build": build, "product": "wowf", "locale": "enUS", "referenceBuild": ref["build"],
             "sourceRevision": REVISION, "interfaceIcons": interface,
-            "items": sorted(items.values(), key=lambda x: x["id"]), "recipes": recipes, "harvests": harvests}, skipped
+            "items": sorted(items.values(), key=lambda x: x["id"]), "recipes": recipes,
+            "catalogOnly": catalog_only, "materialNames": material_names, "harvests": harvests}
 
 
 if __name__ == "__main__":
@@ -314,11 +396,9 @@ if __name__ == "__main__":
     if args.fetch:
         fetch_inputs(args.cache, args.build)
     verify_inputs(args.cache, args.build)
-    result, omitted = generate(args.cache, args.build, args.profession or list(PROFESSIONS))
+    result = generate(args.cache, args.build, args.profession or list(PROFESSIONS))
     args.output.parent.mkdir(parents=True, exist_ok=True)
     body = json.dumps(result, ensure_ascii=False, separators=(",", ":")) + "\n"
     args.output.write_bytes(body.encode("utf-8"))
-    print(f"{len(result['recipes'])} recipes, {len(result['items'])} items, {len(omitted)} omissions")
+    print(f"{len(result['recipes'])} modeled recipes, {len(result['catalogOnly'])} reference entries, {len(result['items'])} items")
     print(f"SHA256 {hashlib.sha256(body.encode()).hexdigest()}")
-    if omitted:
-        print("Omitted spell IDs:", ", ".join(f"{spell} ({reason})" for spell, reason in omitted))

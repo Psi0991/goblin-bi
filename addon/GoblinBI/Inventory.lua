@@ -6,10 +6,16 @@ local function bagCount(id)
 end
 
 -- Keep confirmed purchases out of bag counts until the player collects the mail.
-function G.receivedPurchase(id, quantity)
+function G.receivedPurchase(id, quantity, expectedHoldings)
+    G.reconcileBags()
     local existing = transit[id]
     local now = bagCount(id)
-    transit[id] = { count = (existing and existing.count or 0) + quantity, last = now }
+    local inMail = existing and existing.count or 0
+    if expectedHoldings then
+        -- The player may collect the delivery before a delayed receipt reaches us.
+        quantity = math.max(0, quantity - math.max(0, now + inMail - expectedHoldings))
+    end
+    if quantity > 0 then transit[id] = { count = inMail + quantity, last = now } end
 end
 
 function G.reconcileBags()
@@ -30,7 +36,7 @@ function G.stock(id)
         bank = math.max(0, C_Item.GetItemCount(id, true, false, true, false) - bags)
         G.db.bank[id] = { count = bank, at = time() }
     end
-    local alts, auctions = 0, nil
+    local altBags, altBank, auctions = 0, 0, nil
     local api = Syndicator and Syndicator.API
     if api and api.IsReady() then
         local data = api.GetInventoryInfoByItemID(id, true, true)
@@ -38,24 +44,71 @@ function G.stock(id)
         for _, row in ipairs(data and data.characters or {}) do
             local key = row.character .. ((row.realmNormalized or "") ~= "" and "-" .. row.realmNormalized or "")
             if key == current then auctions = row.auctions
-            elseif current then alts = alts + row.bags + (G.db.includeBank and row.bank or 0) end
+            elseif current then
+                altBags = altBags + (row.bags or 0)
+                altBank = altBank + (row.bank or 0)
+            end
         end
     end
-    if G.ahOpen and G.ownedAuctions then auctions = G.ownedAuctions[id] or 0 end
+    if G.ahOpen and G.ownedAuctions then auctions = G.ownedAuctions[id] or 0
+    elseif auctions == nil and G.db.ownedAuctions then auctions = G.db.ownedAuctions[id] or 0 end
+    local alts = altBags + (G.db.includeBank and altBank or 0)
     local owned = bags + (G.db.includeBank and bank or 0) + (G.db.includeAlts and alts or 0)
-    local result = { bags = bags, bank = bank, alts = alts, owned = owned,
+    local result = { bags = bags, bank = bank, alts = alts, altBags = altBags, altBank = altBank, owned = owned,
         bankAt = G.db.bank[id] and G.db.bank[id].at, auctions = auctions,
         transit = transit[id] and transit[id].count or 0 }
     if G.drawStock then G.drawStock[id] = result end
     return result
 end
 
+local function contents(tracked, bag)
+    if not C_Container or not C_Container.GetContainerNumSlots or not C_Container.GetContainerItemID then return end
+    for slot = 1, C_Container.GetContainerNumSlots(bag) or 0 do
+        local id = C_Container.GetContainerItemID(bag, slot)
+        if id then tracked[id] = true end
+    end
+end
+
+local function trackedItems()
+    local tracked = {}
+    for _, r in pairs(G.db.recipes) do
+        tracked[r.output] = true
+        for _, mat in ipairs(r.reagents) do tracked[mat.id] = true end
+    end
+    for id in pairs(G.db.bank) do tracked[id] = true end
+    for id in pairs(G.db.ownedAuctions or {}) do tracked[id] = true end
+    for bag = 0, NUM_TOTAL_EQUIPPED_BAG_SLOTS or NUM_BAG_SLOTS or 4 do contents(tracked, bag) end
+    return tracked
+end
+
 function G.captureBank()
     if not G.bankOpen then return end
-    for _, r in pairs(G.db.recipes) do
-        G.stock(r.output)
-        for _, mat in ipairs(r.reagents) do G.stock(mat.id) end
+    local tracked = trackedItems()
+    contents(tracked, BANK_CONTAINER or -1)
+    for key, bag in pairs(Enum and Enum.BagIndex or {}) do
+        if key:match("^Bank[Bb]ag") or key:match("^CharacterBankTab") or key:lower() == "reagentbank" then
+            contents(tracked, bag)
+        end
     end
+    for id in pairs(tracked) do G.stock(id) end
+end
+
+function G.captureDesktopInventory()
+    if not G.db then return end
+    local inventory = {}
+    local names = {}
+    for id in pairs(trackedItems()) do
+        local stock = G.stock(id)
+        inventory[id] = { bags = stock.bags, bank = stock.bank, altBags = stock.altBags, altBank = stock.altBank,
+            auctions = stock.auctions, transit = stock.transit > 0 and stock.transit or nil }
+        names[id] = C_Item.GetItemNameByID and C_Item.GetItemNameByID(id)
+    end
+    G.db.inventory = inventory
+    G.db.itemNames = names
+    G.db.savedAt = time()
+    G.db.syncVersion = 1
+    G.db.faction = UnitFactionGroup and UnitFactionGroup("player")
+    G.db.region = GetCurrentRegion and GetCurrentRegion()
 end
 
 -- All exported keys and quantities are native numeric IDs or counts; no player

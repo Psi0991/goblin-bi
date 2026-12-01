@@ -44,6 +44,30 @@ test('ordinary total buyouts retain indivisible copper and commodity totals mult
   assert.throws(() => normalizeListings({}, true, 111))
   assert.throws(() => normalizeListings({ id: 114, auctions: [] }, false, 111))
 })
+test('repeated live bids on one auction count once and preserve other auctions and both books', async () => {
+  const row = { id: 295310556, item: { id: 10051 }, quantity: 1, buyout: 50000, bid: 9900 }
+  const goods = { id: row.id, item: { id: 2447 }, quantity: 10, unit_price: 7 }
+  const reader = createBlizzardReader(async (_region, path) => ({
+    data: path.endsWith('/commodities') ? { auctions: [goods, goods] }
+      : { id: 114, auctions: [row, { ...row, id: row.id + 1 }, { ...row, bid: 10400 }] },
+    modified: null,
+  }))
+  const market = validateSnapshot(await reader.snapshot({ ...DEFAULT_MARKET, auctionHouseId: 114 }))
+  assert.deepEqual(market.listings.map(r => [r.commodity, r.auctionId, r.itemId, r.quantity, r.buyout]), [
+    [false, String(row.id), 10051, 1, 50000],
+    [false, String(row.id + 1), 10051, 1, 50000],
+    [true, String(row.id), 2447, 10, 70],
+  ])
+})
+
+test('a repeated live auction ID must agree on the item, quantity and executable price', () => {
+  const row = { id: 1, item: { id: 12 }, quantity: 2, buyout: 5 }
+  for (const other of [{ ...row, item: { id: 13 } }, { ...row, quantity: 1 }, { ...row, buyout: 6 }])
+    assert.throws(() => normalizeListings({ id: 114, auctions: [row, other] }, false, 114), /conflicting listings for ordinary auction 1/)
+  const good = { ...row, unit_price: 3 }
+  assert.throws(() => normalizeListings({ auctions: [good, { ...good, unit_price: 4 }] }, true, 114), /conflicting listings for commodity auction 1/)
+})
+
 test('import validates all records, origin, IDs, quantities, prices and demand metadata', () => {
   assert.equal(parseSnapshot(snapshot).source, 'import')
   assert.equal(parseSnapshot({ ...snapshot, source: 'fixture' }).source, 'fixture')

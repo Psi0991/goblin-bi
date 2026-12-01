@@ -1,3 +1,6 @@
+import type { Item, Recipe } from '../data/catalog'
+export type { Item, Recipe } from '../data/catalog'
+
 export const percentiles = [5, 25, 50, 75, 95] as const
 export type Percentile = (typeof percentiles)[number]
 export type Listing = {
@@ -15,32 +18,6 @@ export function marketSupply(listings: Listing[] | undefined, demand?: number) {
   return { listed, demand, days }
 }
 export type MarketSupply = ReturnType<typeof marketSupply>
-export type Recipe = {
-  id: number
-  name: string
-  profession: string
-  outputId: number
-  outputQty: number
-  reagents: { itemId: number; quantity: number }[]
-  craftSeconds?: number
-  cooldownSeconds?: number
-  cooldownGroup?: string
-  acquisition?: string
-  skill?: number
-  station?: string
-  tools?: string[]
-}
-export type Item = {
-  id: number
-  name: string
-  icon: string
-  quality?: string
-  description?: string
-  stackSize?: number
-  vendorBuy?: number
-  vendorPackSize?: number
-  vendorSell?: number
-}
 export type Holdings = { bags: number; bank: number; alts: number; auctions: number }
 export const emptyHolding: Holdings = { bags: 0, bank: 0, alts: 0, auctions: 0 }
 export type Settings = {
@@ -108,12 +85,28 @@ export function indexListings(listings: Listing[]): Book {
   return book
 }
 const percentileCache = new WeakMap<Listing[], Map<number, number>>()
+const nearestRank = (units: number, percentile: number) => Math.max(1, Math.ceil(units * percentile / 100))
+
+// Sample every percentile shown by the sparkline in one pass through the sorted book.
+export function salePricePercentiles(sorted: Listing[] | undefined): number[] {
+  if (!sorted?.length) return []
+  const total = sorted.reduce((sum, row) => sum + row.quantity, 0)
+  const prices: number[] = []
+  let i = 0, unitsThrough = sorted[0].quantity
+  for (let p = 0; p <= 95; p++) {
+    const rank = nearestRank(total, p)
+    while (unitsThrough < rank) unitsThrough += sorted[++i].quantity
+    prices.push(sorted[i].unitPrice)
+  }
+  return prices
+}
+
 export function weightedPrice(sorted: Listing[], p: number): number | null {
   if (!sorted.length) return null
   const cache = percentileCache.get(sorted) ?? new Map<number, number>()
   if (cache.has(p)) return cache.get(p)!
   const total = sorted.reduce((sum, row) => sum + row.quantity, 0)
-  let rank = Math.max(1, Math.ceil((total * p) / 100))
+  let rank = nearestRank(total, p)
   for (const row of sorted) {
     rank -= row.quantity
     if (rank <= 0) {

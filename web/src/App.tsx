@@ -28,7 +28,10 @@ import {
   Wallet,
   X,
 } from 'lucide-react'
-import { harvests, items, professionBanner, professionIcons, professions, recipes } from './data/catalog'
+import { harvests, professionBanner, professionIcons, professions, recipeBook, type CatalogRecipe } from './data/catalog'
+import { characterItems, characterRecipes, characterSettings, observedCooldowns } from './providers/addon'
+import { useAddonSync } from './features/useAddonSync'
+import { AddonSync } from './features/AddonSync'
 import {
   availableGold,
   batch,
@@ -45,19 +48,21 @@ import {
 } from './engine/economics'
 import { allocate } from './engine/portfolio'
 import { download, parseConfig, readSettings } from './config'
-import { dateLabel, DaysOfSupply, IconTile, Modal, Money, Numeric, pct, Percentiles, Tip } from './components/Display'
+import { dateLabel, DaysOfSupply, IconTile, Modal, Money, Numeric, pct, Percentiles, Tip, WalletBalance } from './components/Display'
 import { Curve } from './components/Curve'
 import { SalePrices } from './components/SalePrices'
 import {
   Check as Toggle,
   Inventory,
   MarketForm,
+  readInventorySort,
   readJson,
   SettingsForm,
   type FilterState,
 } from './features/Controls'
 import { Inspector } from './features/Inspector'
 import { HarvestTable } from './features/HarvestTable'
+import { RecipeBook } from './features/RecipeBook'
 import { ColumnPicker, RecipeColumnHeaders } from './features/ColumnControls'
 import { budgetOptions, columnLayoutVersion, columns, moveColumn, perCraftOptions, readRecipeColumns, type Column } from './features/recipeColumns'
 import { useMarket } from './features/useMarket'
@@ -76,13 +81,24 @@ const initial = readSettings(),
 function App() {
   const market = useMarket(),
     snap = market.snapshot
-  const [s, set] = useState<Settings>(() => {
+  const sync = useAddonSync()
+  const [manual, set] = useState<Settings>(() => {
       const saved = initial.settings
       return saved.feeHouseId && saved.feeHouseId !== market.selection.auctionHouseId
         ? { ...saved, feeBps: defaultFeeBps(market.selection.auctionHouseId) }
         : saved
     }),
     [notice, report] = useState(initial.warning)
+  const capitalSource = !sync.desktop || sync.path === '' ? 'manual' : sync.save?.capital === undefined ? 'waiting' : 'synced'
+  const s = useMemo(() => {
+    const settings = sync.save ? characterSettings(manual, sync.save, sync.clock) : manual
+    return capitalSource === 'waiting' ? { ...settings, capital: 0 } : settings
+  }, [manual, sync.save, sync.clock, capitalSource])
+  const wallet = capitalSource === 'waiting' ? undefined : s.capital
+  const spendable = wallet === undefined ? undefined : availableGold(s)
+  const items = useMemo(() => characterItems(sync.save, sync.clock), [sync.save, sync.clock])
+  const recipes = useMemo(() => characterRecipes(sync.save), [sync.save])
+  const addonCooldowns = useMemo(() => sync.save ? observedCooldowns(sync.save, sync.clock) : {}, [sync.save, sync.clock])
   const [dialog, open] = useState(() =>
       new URLSearchParams(location.search).get('setup') === 'blizzard' ? 'Market connection' : '',
     ),
@@ -105,6 +121,12 @@ function App() {
     })),
   )
   const maxSkill = skillLimits[profession] ?? null
+  const professionBook = useMemo(() => recipeBook.filter(r => r.profession === profession), [profession])
+  const [bookFocus, setBookFocus] = useState<CatalogRecipe>()
+  const openBook = (recipe?: CatalogRecipe) => {
+    setBookFocus(recipe)
+    open('Recipe book')
+  }
   const changeSkill = (level: number | null) => {
     setSkillLimits((old) => {
       const next = { ...old }
@@ -119,6 +141,7 @@ function App() {
       Object.fromEntries(Object.keys(allFilters).map((k) => [k, view.filter?.[k] === true])) as FilterState,
   )
   const [withinBudget, setWithinBudget] = useState(view.withinBudget !== false)
+  const [inventorySort, setInventorySort] = useState(() => readInventorySort(view.inventorySort))
   const [layouts, setLayouts] = useState(() => readRecipeColumns(view))
   const layout = withinBudget ? 'budget' : 'perCraft'
   const columnOptions = withinBudget ? budgetOptions : perCraftOptions
@@ -138,22 +161,22 @@ function App() {
     try {
       localStorage.setItem(
         'goblin-bi/settings/v1',
-        JSON.stringify({ ...s, feeHouseId: market.selection.auctionHouseId }),
+        JSON.stringify({ ...manual, feeHouseId: market.selection.auctionHouseId }),
       )
     } catch {
       report('Storage unavailable. Changes apply to this session.')
     }
-  }, [s, market.selection.auctionHouseId])
+  }, [manual, market.selection.auctionHouseId])
   useEffect(() => {
     try {
       localStorage.setItem('goblin-bi/view/v1', JSON.stringify({
         filter, cols: layouts.perCraft, budgetCols: layouts.budget, columnVersion: columnLayoutVersion,
-        withinBudget, profession, skillLimits, craftTabs,
+        withinBudget, profession, skillLimits, craftTabs, inventorySort,
       }))
     } catch {
       /* session only */
     }
-  }, [filter, layouts, withinBudget, profession, skillLimits, craftTabs])
+  }, [filter, layouts, withinBudget, profession, skillLimits, craftTabs, inventorySort])
   useEffect(() => {
     if (!notice) return
     const t = setTimeout(() => report(''), 6500)
@@ -175,8 +198,11 @@ function App() {
     return () => window.removeEventListener('keydown', key)
   }, [dialog, screen])
   const book = useMemo(() => indexListings(snap?.listings ?? []), [snap])
+  const knownRecipes = useMemo(() => new Set(s.known), [s.known])
+  const unknownLabel = sync.save && !Object.values(sync.save.professions).some(p => p.name === profession)
+    ? 'Not recorded' : 'Not learned'
   const universe = useMemo(() => recipes.filter((r) => r.profession === profession &&
-    (maxSkill === null || (r.skill !== undefined && r.skill <= maxSkill))), [profession, maxSkill])
+    (maxSkill === null || (r.skill !== undefined && r.skill <= maxSkill))), [recipes, profession, maxSkill])
   const rows = useMemo(
     () =>
       universe.map((r) => {
@@ -184,7 +210,7 @@ function App() {
         const supply = marketSupply(book.get(r.outputId), snap?.demand?.[r.outputId])
         return { r, curve, sc: curve[percentiles.indexOf(s.percentile)], supply }
       }),
-    [universe, book, s, snap],
+    [universe, book, s, snap, items],
   )
   const ranked = useMemo(
     () =>
@@ -201,11 +227,11 @@ function App() {
       if (!cache.has(r.id)) cache.set(r.id, production(r, items, book, s, dailyEstimates?.[r.outputId]))
       return cache.get(r.id)!
     }
-  }, [book, s, dailyEstimates])
+  }, [book, s, dailyEstimates, items])
   const funded = useMemo(() => ranked.filter(({ r }) => getPlan(r).recommended > 0), [ranked, getPlan])
   const bestBatch = useMemo(() => funded.reduce<(typeof rows)[number] | undefined>((best, row) =>
     !best || getPlan(row.r).bestProfit > getPlan(best.r).bestProfit ? row : best, undefined), [funded, getPlan])
-  const viewRows = useMemo(() => (withinBudget ? funded : ranked).map((row) => {
+  const viewRows = useMemo(() => ranked.map((row) => {
     const crafts = withinBudget ? getPlan(row.r).recommended : 1
     return {
       ...row,
@@ -215,7 +241,7 @@ function App() {
         ? 'Batch profit for ' + crafts + (crafts === 1 ? ' craft' : ' crafts')
         : 'Profit per craft',
     }
-  }), [funded, ranked, withinBudget, getPlan])
+  }), [ranked, withinBudget, getPlan])
   const metric = (row: (typeof viewRows)[number], key: Column): number | null => {
     const { sc, r } = row
     if (key === 'profit') return sc.profit
@@ -229,7 +255,7 @@ function App() {
     if (key === 'daysOfSupply') return row.supply.days
     if (key === 'owned' || key === 'affordable') return getPlan(r)[key]
     if (key === 'crafts') return getPlan(r).recommended
-    if (key === 'sale') return listedSaleValue(book.get(r.outputId), row.saleUnits)
+    if (key === 'sale') return row.saleUnits ? listedSaleValue(book.get(r.outputId), row.saleUnits) : null
     if (key === 'purchases') {
       const plan = getPlan(r)
       return plan.points[plan.recommended - 1]?.cash ?? null
@@ -242,11 +268,13 @@ function App() {
     if (key === 'cash') return batch(r, items, book, s, 1).cash
     return sc[key]
   }
+  const search = query.trim().toLowerCase()
   const filtered = viewRows
     .filter(
-      ({ r, sc }) =>
-        r.name.toLowerCase().includes(query.toLowerCase()) &&
-        (!filter.known || s.known.includes(r.id)) &&
+      ({ r, sc, saleUnits }) =>
+        r.name.toLowerCase().includes(search) &&
+        (!withinBudget || saleUnits > 0 || (!s.minProfit && !s.minRoi)) &&
+        (!filter.known || knownRecipes.has(r.id)) &&
         (!filter.ready ||
           !(r.cooldownGroup || r.cooldownSeconds) ||
           s.cooldowns[r.cooldownGroup ?? String(r.id)] !== 0) &&
@@ -258,14 +286,23 @@ function App() {
         )),
     )
     .sort((a, b) => {
+      if (withinBudget && Boolean(a.saleUnits) !== Boolean(b.saleUnits)) return a.saleUnits ? -1 : 1
       const x = metric(a, sort),
         y = metric(b, sort)
       return x === null ? (y === null ? 0 : 1) : y === null ? -1 : desc ? y - x : x - y
     })
-  const selected = filtered.find((x) => x.r.id === selectedId) ?? filtered[0]
-  const pages = Math.max(1, Math.ceil(filtered.length / 9)),
+  const referenceRows = professionBook.filter(r => r.reason && r.name.toLowerCase().includes(search)
+    && (maxSkill === null || (r.skill !== undefined && r.skill <= maxSkill))
+    && (!filter.known || knownRecipes.has(r.id))
+    && (!filter.ready || !(r.cooldownGroup || r.cooldownSeconds) || s.cooldowns[r.cooldownGroup ?? String(r.id)] !== 0)
+    && !s.minProfit && !s.minRoi && (withinBudget || (!filter.priced && !filter.profitable)))
+  const matchCount = filtered.length + referenceRows.length
+  const pages = Math.max(1, Math.ceil(matchCount / 9)),
     curPage = Math.min(page, pages - 1),
-    visible = filtered.slice(curPage * 9, curPage * 9 + 9)
+    pageStart = curPage * 9,
+    visible = filtered.slice(pageStart, pageStart + 9),
+    visibleReferences = referenceRows.slice(Math.max(0, pageStart - filtered.length), Math.max(0, pageStart + 9 - filtered.length))
+  const selected = visible.find(x => x.r.id === selectedId) ?? visible[0]
   const priced = rows.filter((x) => x.sc.profit !== null).length
   const filterCount =
     Number(filter.known) + Number(filter.ready) + (withinBudget ? 0 : Number(filter.profitable) + Number(filter.priced)) +
@@ -292,7 +329,7 @@ function App() {
       optimized && screen === 'Planner'
         ? allocate(
             ranked
-              .filter((x) => !filter.known || s.known.includes(x.r.id))
+              .filter((x) => !filter.known || knownRecipes.has(x.r.id))
               .map((x) => x.r),
             items,
             book,
@@ -300,7 +337,7 @@ function App() {
             dailyEstimates,
           )
         : [],
-    [ranked, book, s, dailyEstimates, optimized, screen, filter.known],
+    [ranked, book, s, dailyEstimates, optimized, screen, filter.known, items, knownRecipes],
   )
   const plannedCash = portfolio.reduce((total, row) => total + row.cash, 0)
   const changeView = (budget: boolean) => {
@@ -323,6 +360,7 @@ function App() {
       requestAnimationFrame(() => inspectRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
   }
   const cell = (row: (typeof viewRows)[number], key: Column) => {
+    if (!row.saleUnits && (key === 'sale' || key === 'curve')) return <span className="unknown" title="No planned batch">—</span>
     if (key === 'sale') return <SalePrices listings={book.get(row.r.outputId)} units={row.saleUnits}
       planValue={s.saleMode === 'lowest' ? undefined : withinBudget ? getPlan(row.r).recommendedGross : row.sc.sale} />
     if (key === 'daysOfSupply') return <DaysOfSupply supply={row.supply} stale={demandStale} />
@@ -379,6 +417,7 @@ function App() {
             ))}
           </nav>
           <div className="head-tools">
+            {sync.desktop && <button onClick={() => open('Addon sync')} title={sync.state}><RefreshCw size={14} /> Addon sync</button>}
             <button className="source-chip" onClick={() => open('Market connection')}>
               <i />
               {source}
@@ -432,6 +471,7 @@ function App() {
                 value={profession}
                 onChange={(e) => {
                   setProfession(e.target.value)
+                  setQuery('')
                   setPage(0)
                   select(null)
                 }}
@@ -481,9 +521,10 @@ function App() {
               <button onClick={() => navigate('Inventory')}>Review inventory</button>
             </div>
           )}
-        {screen === 'Terminal' && materials && <div className="segments profession-views" role="group" aria-label="Profession activity">
-          <button aria-pressed={showMaterials} className={showMaterials ? 'active' : ''} onClick={() => selectProfessionView(false)}>{materialTab}</button>
+        {screen === 'Terminal' && <div className="segments profession-views" role="group" aria-label="Profession activity">
+          {materials && <button aria-pressed={showMaterials} className={showMaterials ? 'active' : ''} onClick={() => selectProfessionView(false)}>{materialTab}</button>}
           <button aria-pressed={!showMaterials} className={!showMaterials ? 'active' : ''} onClick={() => selectProfessionView(true)}>Crafts</button>
+          <button onClick={() => openBook()}><BookOpen size={14} /> Recipe book</button>
         </div>}
         {screen === 'Terminal' && showMaterials && materials && <HarvestTable key={profession} profession={profession} entries={materials}
           book={book} snapshot={snap} feeBps={s.feeBps} demandStale={demandStale} maxSkill={maxSkill}
@@ -491,16 +532,18 @@ function App() {
         {screen === 'Terminal' && !showMaterials && (
           <>
             <section className="metrics">
-              <button className="metric" onClick={() => open('Settings')}>
+              <button className="metric" onClick={() => open(capitalSource === 'waiting' ? 'Addon sync' : 'Settings')}>
                 <span className="metric-label">
                   <Wallet />
                   Available capital
                   <Settings2 className="metric-edit" />
                 </span>
                 <strong className="gold">
-                  <Money value={availableGold(s)} />
+                  <WalletBalance copper={wallet} />
                 </strong>
-                <small>{s.reserve ? 'After gold reserve' : 'Available for crafting'}</small>
+                <small>{capitalSource === 'waiting' ? 'Waiting for character gold' : s.reserve
+                  ? <><WalletBalance copper={spendable} /> after reserve</>
+                  : capitalSource === 'synced' ? 'From character save' : 'Available for crafting'}</small>
               </button>
               <div className="metric">
                 <span className="metric-label">
@@ -593,7 +636,7 @@ function App() {
                   </div>
                   {maxSkill !== null && <button className="skill-limit" onClick={() => open('Recipe filters')}>Skill ≤ {maxSkill}</button>}
                   {withinBudget ? <button className="budget-amount" onClick={() => open('Settings')}>
-                    <Wallet size={13} /> <Money value={availableGold(s)} /> spendable
+                    <Wallet size={13} /> <WalletBalance copper={spendable} /> spendable
                   </button> : <Percentiles p={s.percentile} change={(p) => set((v) => ({ ...v, percentile: p }))} />}
                 </div>
                 <div className="scroll-x">
@@ -604,6 +647,7 @@ function App() {
                       {visible.map((row) => (
                         <tr
                           key={row.r.id}
+                          data-unlearned={!knownRecipes.has(row.r.id) || undefined}
                           className={selected?.r.id === row.r.id ? 'current' : ''}
                           onClick={() => pick(row.r.id)}
                         >
@@ -611,9 +655,8 @@ function App() {
                             <div className="row-product">
                               <Tip
                                 item={items[row.r.outputId]}
-                                book={book}
-                                demand={snap?.demand?.[row.r.outputId]}
-                                recipes={recipes}
+                                recipe={row.r}
+                                book={snap ? book : undefined}
                               >
                                 <IconTile item={items[row.r.outputId]} />
                               </Tip>
@@ -630,7 +673,9 @@ function App() {
                                 <small>
                                   {row.r.profession}
                                   {row.r.skill !== undefined ? ' · Skill ' + row.r.skill : ''}
+                                  {!knownRecipes.has(row.r.id) && ' · ' + unknownLabel}
                                   {row.r.cooldownSeconds ? ' · Cooldown' : ''}
+                                  {!row.saleUnits && ' · No planned batch'}
                                 </small>
                               </div>
                             </div>
@@ -647,19 +692,19 @@ function App() {
                           ))}
                         </tr>
                       ))}
+                      {visibleReferences.map(r => <tr key={r.id} data-unlearned={!knownRecipes.has(r.id) || undefined} onClick={() => openBook(r)}>
+                        <td><button className="recipe-select" onClick={e => { e.stopPropagation(); openBook(r) }}>{r.name}</button>
+                          <small className="book-row-meta">{r.skill === undefined ? r.profession : 'Skill ' + r.skill}{!knownRecipes.has(r.id) && ' · ' + unknownLabel}</small></td>
+                        <td colSpan={cols.length} className="book-row-reason">{r.reason}</td>
+                      </tr>)}
                     </tbody>
                   </table>
                 </div>
-                {!visible.length && (
+                {!matchCount && (
                   <div className="empty">
                     <Search />
-                    <strong>{withinBudget && !funded.length && !filterCount && snap ? 'No profitable batch fits your limits' : 'No matching recipes'}</strong>
-                    {withinBudget && !funded.length && !filterCount && snap ? (
-                      <div className="tool-row">
-                        <button onClick={() => open('Settings')}>Edit capital & limits</button>
-                        <button onClick={() => changeView(false)}>Browse all recipes</button>
-                      </div>
-                    ) : (
+                    <strong>No matching recipes</strong>
+                    {filterCount > 0 && (
                     <button
                       onClick={() => {
                         setFilter(allFilters)
@@ -672,12 +717,12 @@ function App() {
                       Clear filters
                     </button>
                     )}
+                    <button onClick={() => openBook()}>Search the full {profession} recipe book</button>
                   </div>
                 )}
                 <div className="pagination">
                   <span>
-                    {filtered.length ? curPage * 9 + 1 : 0}–{Math.min((curPage + 1) * 9, filtered.length)} of{' '}
-                    {filtered.length} recipes
+                    {matchCount ? pageStart + 1 : 0}–{Math.min(pageStart + 9, matchCount)} of {matchCount} recipes
                   </span>
                   <button aria-label="Previous page" disabled={!curPage} onClick={() => setPage(curPage - 1)}>
                     <ChevronLeft size={15} />
@@ -700,12 +745,13 @@ function App() {
                   <span>AH fee {s.feeBps / 100}%</span>
                 </div>
                 {withinBudget && <p className="budget-note">
-                  Each recipe uses the same available gold. <button onClick={() => navigate('Planner')}>Plan multiple recipes</button>
+                  Fundable batches appear first. Each can use the full available gold. <button onClick={() => navigate('Planner')}>Plan multiple recipes</button>
                 </p>}
               </section>
               <div ref={inspectRef}>
                 {selected && snap ? (
                   <Inspector
+                    items={items} synced={!!sync.save} cooldownSynced={Object.hasOwn(addonCooldowns, selected.r.cooldownGroup ?? String(selected.r.id))}
                     key={selected.r.id}
                     r={selected.r}
                     curve={selected.curve}
@@ -738,7 +784,9 @@ function App() {
               Character resources
             </div>
             <h2>Materials & finished goods</h2>
-            <Inventory s={s} set={set} report={report} />
+            {sync.save && <p className="hint">Character observations are active. <button onClick={() => open('Addon sync')}>Manage addon sync</button></p>}
+            <Inventory items={items} addon={sync.save} s={s} set={set} report={report}
+              sort={inventorySort} onSort={setInventorySort} />
           </section>
         )}
         {screen === 'Planner' && (
@@ -769,13 +817,13 @@ function App() {
               <>
                 <div className="plan-summary">
                   <span>
-                    Spendable gold <Money value={availableGold(s)} />
+                    Spendable gold <WalletBalance copper={spendable} />
                   </span>
                   <span>
                     Purchases <Money value={plannedCash} />
                   </span>
                   <span>
-                    Unallocated gold <Money value={availableGold(s) - plannedCash} />
+                    Unallocated gold <WalletBalance copper={spendable === undefined ? undefined : spendable - plannedCash} />
                   </span>
                   <span>
                     Estimated profit <Money value={portfolio.reduce((v, x) => v + x.profit, 0)} positive />
@@ -792,9 +840,11 @@ function App() {
                   </thead>
                   <tbody>
                     {portfolio.map((x) => (
-                      <tr key={x.recipe.id}>
+                      <tr key={x.recipe.id} data-unlearned={!knownRecipes.has(x.recipe.id) || undefined}>
                         <td>
-                          <button
+                          <div className="item-name"><Tip item={items[x.recipe.outputId]} recipe={x.recipe} book={book}>
+                            <IconTile item={items[x.recipe.outputId]} />
+                          </Tip><button
                             className="item-name"
                             onClick={() => {
                               changeView(false)
@@ -805,10 +855,10 @@ function App() {
                               navigate('Terminal')
                             }}
                           >
-                            <IconTile item={items[x.recipe.outputId]} />
                             {x.recipe.name}
                             <ArrowUpRight size={12} />
-                          </button>
+                          </button></div>
+                          {!knownRecipes.has(x.recipe.id) && <small className="book-row-meta">{unknownLabel}</small>}
                         </td>
                         <td>{x.count}</td>
                         <td>
@@ -837,7 +887,11 @@ function App() {
         </footer>
       </main>
       {dialog && (
-        <Modal title={dialog} close={() => open('')}>
+        <Modal title={dialog === 'Recipe book' ? profession + ' recipe book' : dialog} close={() => open('')}>
+          {dialog === 'Addon sync' && <AddonSync sync={sync} />}
+          {dialog === 'Recipe book' && <RecipeBook profession={profession} entries={professionBook} known={knownRecipes}
+            unknownLabel={unknownLabel} book={snap ? book : undefined}
+            initialQuery={bookFocus?.name ?? (showMaterials ? '' : query)} focusId={bookFocus?.id} />}
           {notice && (
             <p className="notice" role="status">
               {notice}
@@ -845,7 +899,7 @@ function App() {
           )}
           {dialog === 'Settings' && (
             <>
-              <SettingsForm s={s} set={set} />
+              <SettingsForm s={s} set={set} capitalSource={capitalSource} />
               <div className="tool-row settings-export">
                 <button onClick={() => download('goblin-settings.json', s)}>
                   <Download size={14} />
@@ -921,7 +975,7 @@ function App() {
                 />
               </div>
               <button className="gold-button" onClick={() => open('')}>
-                {screen === 'Planner' ? 'Done' : 'Show ' + filtered.length + ' recipes'}
+                {screen === 'Planner' ? 'Done' : 'Show ' + matchCount + ' recipes'}
               </button>
             </div>
           )}

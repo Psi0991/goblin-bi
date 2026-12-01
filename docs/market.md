@@ -34,6 +34,8 @@ The API host is `{region}.api.blizzard.com`. Each request supplies `namespace=dy
 
 The house index tries the trailing-slash route first, then the recorded `/auctions/index` variant on a 404. Both books must succeed before a refresh replaces the previous snapshot. An officially empty ordinary house can omit its listing array. A missing or malformed commodity document fails the refresh. Bid-only auctions offer no executable buyout and are excluded. [Live-response notes from the blizzard_api maintainer](https://blizzard.pinta.land/forever/auctions/) · [Independent endpoint probes](https://mhuijskens.com/WoWForever/Api/)
 
+Blizzard can repeat an auction ID within a book as its bid changes. Goblin BI counts it once when the item, quantity and buyout agree. Conflicting copies fail the refresh and the error identifies the auction ID.
+
 The open-source WoW Forever AH Tracker independently implements the same per-house routes. It reports single-quantity regular listings in its early live sample. The Goblin BI adapter also accepts a whole stack with an integer total buyout. [WoW Forever AH Tracker](https://github.com/cnanas/Wow-Forever-Auction)
 
 The API has returned the same house IDs under different ruleset URLs. Choose one matching house and preserve that ID throughout. The RP mappings follow the community's observed assignment. Numeric house IDs identify the book even if Blizzard changes the index. [Erorus's ruleset and house mapping](https://us.forums.blizzard.com/en/blizzard/t/wow-forever-auction-api-what-do-the-5-sets-of-auction-house/60822) · [Published scan cross-checks](https://auctionhouse.tk.gg/data/)

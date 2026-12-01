@@ -1,7 +1,8 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { X, FlaskConical } from 'lucide-react'
 import type { Book, Item, MarketSupply, Percentile, Recipe } from '../engine/economics'
-import { percentiles, weightedPrice } from '../engine/economics'
+import { percentiles } from '../engine/economics'
 
 export function amount(n: number | null | undefined) {
   if (n == null) return 'Unknown'
@@ -15,6 +16,14 @@ export function vendorPrice(item: Item) {
   const price = item.vendorBuy
   if (price === undefined || Number.isInteger(price) || !item.vendorPackSize) return amount(price)
   return `${price}c each (${amount(price * item.vendorPackSize)} for ${item.vendorPackSize})`
+}
+export function WalletBalance({ copper }: { copper: number | undefined }) {
+  if (copper === undefined) return <span className="unknown" title="Waiting for character gold">—</span>
+  const gold = Math.floor(copper / 10000)
+  const silver = Math.floor(copper / 100) % 100
+  const change = copper % 100
+  const coins = [gold && gold.toLocaleString() + 'g', silver && silver + 's', change && change + 'c'].filter(Boolean)
+  return <span className="money" title={copper.toLocaleString() + ' copper'}>{coins.join(' ') || '0c'}</span>
 }
 export function Money({ value, positive = false }: { value: number | null | undefined; positive?: boolean }) {
   if (value == null)
@@ -74,51 +83,59 @@ export function IconTile({ item, large = false }: { item?: Item; large?: boolean
     </span>
   )
 }
-export function Tip({
-  item,
-  book,
-  demand,
-  recipes,
-  children,
-}: {
+export function RecipeAuction({ recipe, book }: { recipe: Pick<Recipe, 'recipeItemIds'>; book?: Book }) {
+  if (!recipe.recipeItemIds?.length) return null
+  const prices = recipe.recipeItemIds.flatMap(id => {
+    const listing = book?.get(id)?.[0]
+    return listing ? [listing.unitPrice] : []
+  })
+  return <span className="recipe-auction"><span>Recipe on AH</span>
+    {prices.length ? <span><Money value={Math.min(...prices)} /> each</span> : book ? 'None listed' : 'Market unavailable'}
+  </span>
+}
+
+let lastTipClose = -Infinity
+export function Tip({ item, recipe, book, children }: {
   item: Item
-  book: Book
-  demand?: number
-  recipes: Recipe[]
+  recipe?: Recipe
+  book?: Book
   children: ReactNode
 }) {
   const [open, setOpen] = useState(false),
     ref = useRef<HTMLSpanElement>(null),
+    bubble = useRef<HTMLSpanElement>(null),
+    timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined),
     id = useId()
   const [pos, setPos] = useState({ left: 0, top: 0 })
-  const show = () => {
-    const box = ref.current?.getBoundingClientRect()
-    if (box) {
-      setPos({
-        left: Math.max(8, Math.min(box.left, window.innerWidth - 295)),
-        top: box.bottom + 260 < window.innerHeight ? box.bottom + 7 : Math.max(5, box.top - 248),
-      })
-      setOpen(true)
-    }
+  const close = () => {
+    clearTimeout(timer.current)
+    if (open) lastTipClose = performance.now()
+    setOpen(false)
   }
+  useLayoutEffect(() => {
+    const box = ref.current?.getBoundingClientRect()
+    const tip = bubble.current?.getBoundingClientRect()
+    if (!open || !box || !tip) return
+    const below = box.bottom + 6
+    setPos({
+      left: Math.max(8, Math.min(box.left, window.innerWidth - tip.width - 8)),
+      top: below + tip.height <= window.innerHeight - 8 ? below : Math.max(8, box.top - tip.height - 6),
+    })
+  }, [open, item, recipe, book])
+  useEffect(() => () => clearTimeout(timer.current), [])
   useEffect(() => {
     if (!open) return
     const hide = () => setOpen(false)
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') hide() }
     window.addEventListener('scroll', hide, true)
-    return () => window.removeEventListener('scroll', hide, true)
+    window.addEventListener('resize', hide)
+    window.addEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('scroll', hide, true)
+      window.removeEventListener('resize', hide)
+      window.removeEventListener('keydown', onKey)
+    }
   }, [open])
-  const rows = book.get(item.id) ?? []
-  const related = (produces: boolean) => {
-    const matches = recipes.filter((r) =>
-      produces ? r.outputId === item.id : r.reagents.some((x) => x.itemId === item.id),
-    )
-    return (
-      matches
-        .slice(0, 3)
-        .map((r) => r.name)
-        .join(', ') + (matches.length > 3 ? ' +' + (matches.length - 3) : '')
-    )
-  }
   return (
     <span
       ref={ref}
@@ -127,36 +144,23 @@ export function Tip({
       aria-label={item.name}
       tabIndex={0}
       aria-describedby={open ? id : undefined}
-      onFocus={show}
-      onBlur={() => setOpen(false)}
-      onMouseEnter={show}
-      onMouseLeave={() => setOpen(false)}
-      onKeyDown={(e) => {
-        if (e.key === 'Escape') setOpen(false)
+      onFocus={() => { clearTimeout(timer.current); setOpen(true) }}
+      onBlur={close}
+      onMouseEnter={() => {
+        if (performance.now() - lastTipClose < 300) setOpen(true)
+        else timer.current = setTimeout(() => setOpen(true), 200)
       }}
+      onMouseLeave={close}
     >
       {children}
-      {open && (
-        <span className="item-tip" id={id} role="tooltip" style={pos}>
+      {open && createPortal(
+        <span className="item-tip" id={id} role="tooltip" ref={bubble} style={pos}>
           <strong>{item.name}</strong>
-          <small>
-            {item.quality ?? 'Unknown quality'} · Item {item.id}
-          </small>
-          {item.description && <span>{item.description}</span>}
-          <span>
-            Lowest ask {amount(rows[0]?.unitPrice)} · Stack {item.stackSize ?? 'unknown'}
-          </span>
-          <span>{percentiles.map((p) => 'P' + p + ' ' + amount(weightedPrice(rows, p))).join(' · ')}</span>
-          <span>
-            Vendor buy {vendorPrice(item)} · Sell {amount(item.vendorSell)}
-          </span>
-          <span>
-            {rows.reduce((a, r) => a + r.quantity, 0)} listed · Demand{' '}
-            {demand == null ? 'unknown' : demand + '/day'}
-          </span>
-          {related(true) && <span>Made by {related(true)}</span>}
-          {related(false) && <span>Used by {related(false)}</span>}
-        </span>
+          <small>{[item.quality, item.itemType].filter(Boolean).join(' · ') || 'Item ' + item.id}</small>
+          {item.description && <span className="item-description">{item.description}</span>}
+          {item.requiredLevel && <small>Requires level {item.requiredLevel}</small>}
+          {recipe && <RecipeAuction recipe={recipe} book={book} />}
+        </span>, document.body
       )}
     </span>
   )
@@ -199,6 +203,7 @@ export function Numeric({
   min = 0,
   step = 1,
   nullable = false,
+  disabled = false,
 }: {
   label: string
   value: number | null
@@ -207,12 +212,14 @@ export function Numeric({
   max?: number
   step?: number
   nullable?: boolean
+  disabled?: boolean
 }) {
   return (
     <label className="field">
       {label}
       <input
         type="number"
+          disabled={disabled}
         min={min}
         max={max}
         step={step}

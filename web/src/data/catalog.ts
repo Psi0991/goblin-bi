@@ -7,6 +7,8 @@ export interface Item {
   iconFileDataId?: number
   quality?: string
   description?: string
+  itemType?: string
+  requiredLevel?: number
   stackSize?: number
   vendorBuy?: number
   vendorPackSize?: number
@@ -53,6 +55,18 @@ export const items: Record<number, Item> = Object.fromEntries(
   ]),
 )
 export const recipes: Recipe[] = game.recipes
+export type CatalogRecipe = Pick<Recipe, 'id' | 'name' | 'profession' | 'skill' | 'reagents' | 'cooldownGroup' | 'cooldownSeconds' | 'recipeItemIds'> & {
+  reason?: string
+  acquisition?: string
+  outputId?: number
+  outputQty?: number
+}
+export const recipeBook: CatalogRecipe[] = [...recipes, ...game.catalogOnly]
+  .sort((a, b) => a.name.localeCompare(b.name) || a.id - b.id)
+const referenceMaterialNames: Record<number, string> = game.materialNames
+export function materialName(id: number) {
+  return items[id]?.name ?? referenceMaterialNames[id] ?? 'Item #' + id
+}
 export interface Harvest {
   itemId: number
   category: string
@@ -61,7 +75,7 @@ export interface Harvest {
 export const harvests: Record<string, Harvest[] | undefined> = game.harvests
 export const catalogBuild = game.build
 const textureIds: Record<string, number> = game.interfaceIcons
-export const professions = [...new Set(recipes.map((recipe) => recipe.profession))].sort()
+export const professions = [...new Set(recipeBook.map((recipe) => recipe.profession))].sort()
 export function professionBanner(profession: string) {
   return '/art/' + profession.toLowerCase().replaceAll(' ', '-') + '-workbench.webp'
 }

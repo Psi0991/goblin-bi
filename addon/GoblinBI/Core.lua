@@ -1,6 +1,21 @@
 local name, G = ...
 local dispatcher = CreateFrame("Frame")
 local refreshQueued = false
+local snapshotQueued = false
+function G.syncToDesktop()
+    G.db.capital = GetMoney()
+    G.captureDesktopInventory()
+    ReloadUI()
+end
+
+local function scheduleSnapshot()
+    if snapshotQueued then return end
+    snapshotQueued = true
+    C_Timer.After(1, function()
+        snapshotQueued = false
+        G.captureDesktopInventory()
+    end)
+end
 
 local function scheduleRefresh()
     if refreshQueued then return end
@@ -13,12 +28,13 @@ end
 
 local events = {
     "ADDON_LOADED", "TRADE_SKILL_SHOW", "TRADE_SKILL_LIST_UPDATE", "TRADE_SKILL_CLOSE",
-    "NEW_RECIPE_LEARNED", "SKILL_LINES_CHANGED", "BAG_UPDATE_DELAYED", "PLAYER_MONEY",
+    "PLAYER_LOGIN", "PLAYER_ENTERING_WORLD", "PLAYER_LOGOUT", "NEW_RECIPE_LEARNED", "SKILL_LINES_CHANGED", "BAG_UPDATE_DELAYED", "PLAYER_MONEY",
     "BANKFRAME_OPENED", "BANKFRAME_CLOSED", "PLAYERBANKSLOTS_CHANGED", "MERCHANT_SHOW",
-    "MERCHANT_UPDATE", "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED",
-    "COMMODITY_SEARCH_RESULTS_UPDATED", "ITEM_SEARCH_RESULTS_UPDATED",
+    "MERCHANT_UPDATE", "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED", "AUCTION_HOUSE_THROTTLED_SYSTEM_READY",
+    "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED", "AUCTION_HOUSE_BROWSE_RESULTS_ADDED", "AUCTION_HOUSE_BROWSE_FAILURE",
+    "COMMODITY_SEARCH_RESULTS_UPDATED", "ITEM_SEARCH_RESULTS_UPDATED", "COMMODITY_SEARCH_RESULTS_ADDED", "ITEM_SEARCH_RESULTS_ADDED",
     "COMMODITY_PRICE_UPDATED", "COMMODITY_PRICE_UNAVAILABLE", "COMMODITY_PURCHASE_FAILED",
-    "COMMODITY_PURCHASED", "AUCTION_HOUSE_PURCHASE_COMPLETED", "AUCTION_HOUSE_SHOW_ERROR",
+    "COMMODITY_PURCHASED", "COMMODITY_PURCHASE_SUCCEEDED", "AUCTION_HOUSE_PURCHASE_COMPLETED", "AUCTION_HOUSE_SHOW_ERROR",
     "GET_ITEM_INFO_RECEIVED", "OWNED_AUCTIONS_UPDATED",
 }
 
@@ -34,18 +50,29 @@ dispatcher:SetScript("OnEvent", function(_, event, first, second)
         GoblinBICharacter = GoblinBICharacter or {}
         G.db = GoblinBICharacter
         for key, value in pairs({recipes={}, vendors={}, bank={}, includeBank=false,
-            includeAlts=false, fee=500, unitCap=0, slippage=0}) do
+            includeAlts=false, fee=500, autoBatch=true, maxBatch=100}) do
             if type(G.db[key]) ~= type(value) then G.db[key] = value end
         end
+        G.db.maxBatch = math.max(1, math.min(500, math.floor(G.db.maxBatch)))
+        G.restoreBooks()
         G.watchExternalQuotes()
         SLASH_GOBLINBI1 = "/goblinbi"
         SlashCmdList.GOBLINBI = function(args)
-            if strtrim(args or "") == "export" then G.showExport() else G.toggle() end
+            local action = strtrim(args or "")
+            if action == "export" then G.showExport()
+            elseif action == "sync" then G.syncToDesktop()
+            else G.toggle() end
         end
         return
     end
     if not G.db then return end
-    if event == "TRADE_SKILL_SHOW" then
+    if event == "PLAYER_LOGOUT" then
+        G.captureDesktopInventory()
+        return
+    elseif event == "PLAYER_LOGIN" or event == "PLAYER_ENTERING_WORLD" or event == "PLAYER_MONEY" then
+        -- Capture the wallet while the character is active. During logout GetMoney() can return zero.
+        G.db.capital = GetMoney()
+    elseif event == "TRADE_SKILL_SHOW" then
         G.profOpen = true
         G.captureProfession()
         G.show(ProfessionsFrame)
@@ -63,16 +90,22 @@ dispatcher:SetScript("OnEvent", function(_, event, first, second)
         G.captureBank()
     elseif event == "MERCHANT_SHOW" or event == "MERCHANT_UPDATE" then G.observeVendor()
     elseif event == "AUCTION_HOUSE_SHOW" then
+        if G.ahOpen then return end
         G.ahOpen = true
+        G.db.fee, G.db.feeDetected = G.detectAuctionFee()
         G.ownedAuctions = nil
-        G.books = {}
-        G.status = "Check the house fee. Set the maximum copper per unit before requesting a purchase."
-        G.show(AuctionHouseFrame)
+        G.restoreBooks()
+        local selected = G.show(AuctionHouseFrame)
+        G.refreshObservations(selected)
     elseif event == "OWNED_AUCTIONS_UPDATED" then G.captureOwnedAuctions()
+    elseif event == "AUCTION_HOUSE_THROTTLED_SYSTEM_READY" then return G.auctionEvent(event)
     elseif event == "AUCTION_HOUSE_CLOSED" then
         G.ahOpen = false
         G.auctionEvent(event)
         if not G.profOpen then G.hide() end
     else G.auctionEvent(event, first, second) end
+    if event == "PLAYER_ENTERING_WORLD" or event == "BAG_UPDATE_DELAYED" or event == "OWNED_AUCTIONS_UPDATED"
+        or event == "TRADE_SKILL_SHOW" or event == "TRADE_SKILL_LIST_UPDATE" or event == "BANKFRAME_OPENED"
+        or event == "PLAYERBANKSLOTS_CHANGED" then scheduleSnapshot() end
     scheduleRefresh()
 end)
