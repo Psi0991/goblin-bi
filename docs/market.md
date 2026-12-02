@@ -104,6 +104,24 @@ Batch profit equals the NPC payout for all guaranteed output units, less the ent
 
 Each recipe ranks by its highest net profit per minute of active cast time. Equal rates favor higher batch profit. When another feasible batch earns more total gold, the detail panel can show either batch. Travel, shopping, cooldown waiting and recipe acquisition time or cost are outside the estimate.
 
+## Craft chains and recipe payback
+
+**Economy → Craft chains** and **Materials → Compare craft chains** price a selected number of finished crafts. Choose a route to inspect its steps, cast time, purchases and owned material value. Each make route crafts the shortage of one direct component. Shared raw inputs are combined before the order book is quoted. The component sale route manufactures enough whole crafts to supply the requested component quantity and sells their full yield. Routes charge the entire purchase bill and give surplus no resale credit. Sale proceeds use the configured sale price and fee. An unfunded route or one exceeding a production constraint is labeled. **Known recipes only** requires learned recipes for both steps. Sale timing and demand remain estimates.
+
+**Economy → Recipe payback** starts with recipes outside the learned list, applies profession skill caps, and uses observed professions and ranks when character sync is active. It quotes a whole teaching-item purchase, or zero new spend for a copy in enabled inventory. Starting capital includes the first craft’s purchases. Payback divides the unlock cost by one craft’s after-fee economic margin and rounds up to whole crafts. Expected days assume that margin repeats, use the Economy demand share with at least six hours of fresh house-wide observations, and account for known recipe cooldowns. Alternative uses of a shared cooldown and individual sales performance can change the outcome.
+
+The **Margin per craft** column shows the quoted margin used for payback. Its graph holds the sale price fixed and shows one craft’s profit at P5, P25, P50, P75 and P95 reagent prices. Hover over the graph to see the five values.
+
+**Trades near target** loads individual price records on request from a live US or EU house. It counts reported units within 10% of the selected unit price, displays the provider-confirmed subset and lets you inspect each price. The sample shows its observation dates and any 200-record cap. Records for ordinary gear are inferred. Suffix-specific variants have no equivalent feed. The reset model’s hourly demand and the trade-price sample use distinct evidence. [Auction House data definitions](https://auctionhouse.tk.gg/data/)
+
+## Disenchant scanner
+
+**Economy → Disenchant** quotes the requested gear quantity against affordable ordinary buyouts, preserving whole lots. It matches eligible item templates to observed Forever brackets by class, quality and item level. The scanner requires a price for every observed material. It multiplies the mean quantity per disenchant by each material’s lowest ask after the per-unit auction cut. Each row reports the total expected profit and the estimated chance that a single item, chosen from that purchase, yields less than its acquisition cost.
+
+The observed material count, quantity sum and extreme quantities constrain the number of losing rolls. When several distributions fit those observations the scanner shows the minimum and maximum compatible loss percentages. These percentages describe the observed sample. Small samples can miss rare outcomes. Character skill, actual fills and relisting costs affect realized results.
+
+The bundled yield data adapts Everloot’s player observations under CC BY-SA 4.0. The data file records the source, observation timestamp and client build. To rebuild, download the rollup and run `python tools/import-disenchant.py path/to/rollup.json` after fetching the pinned catalog tables. Only rated, matching-build brackets are included. [Everloot observations](https://everloot.app/tools/disenchanting) · [Rollup API](https://everloot.app/docs/api/rollups-disenchant) · [Data license](https://creativecommons.org/licenses/by-sa/4.0/)
+
 ## Normalized JSON import
 
 This small synthetic example is a complete, importable snapshot. All prices are integer copper. Each file represents one market and a single observation. Imported files claiming a live source are labeled imported. A fixture retains its fixture label. The importer rejects duplicate auction IDs within either book, missing prices, invalid quantities and inconsistent buyouts.

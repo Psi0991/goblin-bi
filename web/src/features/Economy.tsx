@@ -9,8 +9,15 @@ import { isSnapshotStale, type MarketSnapshot } from '../providers/snapshot'
 import { readPlan, reservedGold, scanItem, type Commitment, type ScanRow, type Side } from './economyScan'
 import { EconomyCharts } from './EconomyCharts'
 import { VendorScanner } from './VendorScanner'
+import { CraftChains } from './CraftChains'
+import { RecipePayback } from './RecipePayback'
+import { DisenchantScanner } from './DisenchantScanner'
+import { TradeEvidence } from './TradeEvidence'
+import { withinSkill } from '../engine/craftRoutes'
 
 const sides: Side[] = ['Buy', 'Sell', 'Market resets']
+const productionViews = ['Craft to vendor', 'Craft chains', 'Recipe payback', 'Disenchant'] as const
+type EconomyView = Side | typeof productionViews[number]
 const scopes = ['Ranked', 'Speculative', 'All'] as const
 type Sort =
   | 'name'
@@ -165,6 +172,7 @@ function RuleInput({
   )
 }
 function TradeDetail({
+  snap,
   row,
   side,
   rules,
@@ -176,6 +184,7 @@ function TradeDetail({
   hourly,
   loading,
 }: {
+  snap: MarketSnapshot
   row: ScanRow
   side: Side
   rules: Rules
@@ -317,7 +326,7 @@ function TradeDetail({
               />
               <p className="hint">
                 {reset.sales.hours} sampled hours within 10% of target ·{' '}
-                {reset.direct ? 'hourly inferred sales' : 'daily-rate proxy'}. {number(reset.measured)}h of
+                {reset.direct ? 'hourly inferred sales paired with the asking price' : 'daily-rate proxy'}. {number(reset.measured)}h of
                 listing comparisons · longest interval {duration(reset.cadence)}.
               </p>
               <details>
@@ -357,6 +366,7 @@ function TradeDetail({
         </button>
       )}
       <EconomyCharts row={row} now={now} target={target} quantity={quantity} />
+      <TradeEvidence snap={snap} id={item.id} target={target}/>
       <Facts
         rows={[
           [rules.window + 'd reference coverage', ref.count + ' / ' + rules.window + ' completed days'],
@@ -391,6 +401,9 @@ export default function Economy({
   items,
   recipes,
   skillLimits,
+  characterSkills,
+  initialChain,
+  openInTerminal,
   auctionTrades,
   revision,
   warning,
@@ -403,6 +416,9 @@ export default function Economy({
   items: Record<number, Item>
   recipes: Recipe[]
   skillLimits: Record<string, number>
+  characterSkills?: Record<string, number | null>
+  initialChain?: Recipe
+  openInTerminal: (recipe: Recipe) => void
   auctionTrades: boolean
   revision: number
   warning: string
@@ -413,9 +429,10 @@ export default function Economy({
   const planKey = ['goblin-bi/economy-plan/v1', region, rulesetId, auctionHouseId, character].join('/')
   const [plan, setPlan] = useState<Commitment[]>(() => readPlan(readLocal(planKey)))
   const [rules, setRules] = useState(loadRules),
-    [view, setView] = useState<Side | 'Craft to vendor'>('Buy')
-  const vendorView = view === 'Craft to vendor' || !auctionTrades
-  const side = view === 'Craft to vendor' ? 'Buy' : view
+    [view, setView] = useState<EconomyView>(initialChain ? 'Craft chains' : 'Buy')
+  const side: Side = view === 'Buy' || view === 'Sell' || view === 'Market resets' ? view : 'Buy'
+  const activeView = !auctionTrades && view === side ? 'Craft to vendor' : view
+  const productionView = activeView !== side
   const [scope, setScope] = useState<(typeof scopes)[number]>('Ranked'),
     [query, search] = useState(''),
     [page, setPage] = useState(0)
@@ -452,7 +469,7 @@ export default function Economy({
     storeLocal('goblin-bi/economy-rules', rules)
   }, [rules])
   useEffect(() => {
-    if (vendorView) return
+    if (productionView) return
     let alive = true
     setPending(true)
     void invoke<HouseEvidence>('economy_read', { house: { region, rulesetId, auctionHouseId } })
@@ -471,7 +488,7 @@ export default function Economy({
     return () => {
       alive = false
     }
-  }, [vendorView, region, rulesetId, auctionHouseId, revision, generation])
+  }, [productionView, region, rulesetId, auctionHouseId, revision, generation])
   const [now, setNow] = useState(() => Math.floor(Date.now() / 1000))
   useEffect(() => {
     const tick = () => setNow(Math.floor(Date.now() / 1000))
@@ -479,7 +496,7 @@ export default function Economy({
     const timer = setInterval(tick, 60000)
     return () => clearInterval(timer)
   }, [snap])
-  const allItems = useMemo(() => vendorView ? [] : economyBook(book), [book, vendorView])
+  const allItems = useMemo(() => productionView ? [] : economyBook(book), [book, productionView])
   const rows = useMemo(
     () =>
       allItems
@@ -582,7 +599,7 @@ export default function Economy({
         : [...previous, entry],
     )
   }
-  function openSide(next: Side | 'Craft to vendor') {
+  function openSide(next: EconomyView) {
     setView(next)
     setPage(0)
     setFocus(undefined)
@@ -608,17 +625,26 @@ export default function Economy({
     )
   }
   const tradeViews = <div className="segments econ-views" role="group" aria-label="Trade views">
-    {[...sides, 'Craft to vendor' as const].map(name => {
-      const active = vendorView ? name === 'Craft to vendor' : name === side
-      return <button key={name} disabled={!auctionTrades && name !== 'Craft to vendor'} aria-pressed={active}
+    {[...sides, ...productionViews].map(name => {
+      const active = activeView === name
+      return <button key={name} disabled={!auctionTrades && sides.includes(name as Side)} aria-pressed={active}
         className={active ? 'active' : ''} onClick={() => openSide(name)}>{name}</button>
     })}
   </div>
-  if (vendorView) return <section className="economy" aria-label="Player economy">
+  const limitedRecipes = useMemo(() => recipes.filter(r => withinSkill(r, skillLimits)), [recipes, skillLimits])
+  const unlockRecipes = useMemo(() => limitedRecipes.filter(r => !characterSkills ||
+    (Object.hasOwn(characterSkills, r.profession) && (characterSkills[r.profession] === null ||
+      (r.skill !== undefined && r.skill <= characterSkills[r.profession]!)))), [limitedRecipes, characterSkills])
+  const reserved = snap.source === 'fixture' ? 0 : held
+  const researchSettings = useMemo(() => ({ ...s, capital: Math.max(0, s.capital - reserved) }), [s, reserved])
+  const inputs = { recipes: limitedRecipes, items, book, s: researchSettings, snap }
+  if (productionView) return <section className="economy" aria-label="Player economy">
     {tradeViews}
     {!auctionTrades && <p className="hint">Buy, Sell and Market resets use live auction history in Goblin BI Desktop.</p>}
-    <VendorScanner book={book} s={s} items={items} recipes={recipes} skillLimits={skillLimits}
-      reserved={snap.source === 'fixture' ? 0 : held} />
+    {activeView === 'Craft to vendor' && <VendorScanner book={book} s={s} items={items} recipes={recipes} skillLimits={skillLimits} reserved={reserved}/>}
+    {activeView === 'Craft chains' && <CraftChains {...inputs} initial={initialChain}/>}
+    {activeView === 'Recipe payback' && <RecipePayback {...inputs} recipes={unlockRecipes} share={rules.share} now={now} synced={!!characterSkills} openInTerminal={openInTerminal}/>}
+    {activeView === 'Disenchant' && <DisenchantScanner {...inputs}/>}
   </section>
   return (
     <section className="economy" aria-label="Player economy">
@@ -834,6 +860,7 @@ export default function Economy({
         </section>
         {selected && (
           <TradeDetail
+            snap={snap}
             row={selected}
             side={side}
             rules={rules}

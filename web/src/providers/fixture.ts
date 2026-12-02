@@ -97,6 +97,13 @@ export function createFixtureSnapshot(selection: MarketSelection = DEFAULT_MARKE
       })
     })
   }
+  // One ordinary recipe and two pieces of gear exercise the acquisition and disenchant scanners.
+  for (const [itemId, unitPrice, suffix] of [[13521, 75000, 1], [2300, 300, 1], [2300, 420, 2]]) {
+    listings.push({ itemId, auctionId: 'ordinary-' + itemId + '-' + suffix, quantity: 1,
+      unitPrice, buyout: unitPrice, commodity: false })
+  }
+  if (!ids.has(10938)) listings.push({ itemId: 10938, auctionId: 'fixture-essence', quantity: 20,
+    unitPrice: 850, buyout: 17000, commodity: true })
   // The fixture has no demand feed.
   return { version: 1, source: 'fixture', ...selection, listings, asOf: '2026-11-29T17:00:00.000Z' }
 }

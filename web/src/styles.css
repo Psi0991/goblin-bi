@@ -1876,3 +1876,21 @@ footer img {
   margin-top: 10px;
   font-size: 12px;
 }
+.opportunity-scan .econ-toolbar label { display:grid; gap:4px; min-width:0; color:var(--muted); font-size:12px; }
+.opportunity-scan .econ-scan { min-width:0; }
+.opportunity-scan .econ-toolbar input,.opportunity-scan .econ-toolbar select { max-width:100%; }
+.opportunity-scan .econ-toolbar select { width:min(360px,100%); }
+.opportunity-scan .econ-toolbar input[type=number] { width:90px; }
+.opportunity-scan .econ-toolbar label:has(input[type=checkbox]) { display:flex; align-items:center; }
+.opportunity-scan .econ-status { padding-inline:12px; }
+.opportunity-scan .econ-item { white-space:normal; text-align:left; }
+.opportunity-scan .econ-facts dt small { display:block; color:var(--muted); }
+.opportunity-scan .econ-tier-list th:first-child { text-align:left; }
+.opportunity-scan ol { margin:0; padding-left:20px; }
+.opportunity-rows { max-height:65vh; overflow:auto; }
+.payback-margin { display:inline-grid; justify-items:end; }
+.payback-margin .spark { width:60px; height:20px; }
+.opportunity-rows thead { position:sticky; top:0; z-index:1; background:var(--panel); }
+.trade-evidence { display:grid; gap:6px; border-top:1px solid var(--line); padding-top:12px; }
+.trade-evidence h3 { margin:0; font-size:15px; }
+.trade-evidence button { justify-self:start; }

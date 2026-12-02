@@ -37,6 +37,7 @@ export function Inspector({
   tab: requestedTab, selectTab, history,
   items, synced, cooldownSynced,
   r,
+  compareChain,
   curve,
   sensitivity,
   sensitivityLabel,
@@ -55,6 +56,7 @@ export function Inspector({
   synced: boolean
   cooldownSynced: boolean
   r: Recipe
+  compareChain?: () => void
   curve: Scenario[]
   sensitivity: ReturnType<typeof profitSensitivity>
   sensitivityLabel: string
@@ -390,6 +392,7 @@ export function Inspector({
             <h3>Reagent prices</h3>
             <ListTree size={16} />
           </div>
+            {compareChain && <button onClick={compareChain}>Compare craft chains</button>}
           {r.reagents.map((x) => {
             const it = items[x.itemId],
               h = s.inventory[x.itemId] ?? emptyHolding,

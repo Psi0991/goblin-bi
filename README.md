@@ -18,6 +18,8 @@ Open **Economy** in the desktop app to scan the selected auction house for under
 
 Open **Economy → Craft to vendor** to rank batches by net gold per minute of crafting. Select a recipe to see its NPC payout, material purchases and owned stock used. When a larger batch earns more total gold, **Compare batches** shows its shopping quantities and return. Works with live, imported and fixture prices. [Vendor batch calculations](docs/market.md#craft-to-vendor)
 
+**Economy → Craft chains** compares buying materials, making a component and selling the component itself. **Recipe payback** ranks unlearned recipes by the crafts needed to earn back their teaching item. **Disenchant** compares gear buyouts with observed material yields and shows expected batch profit and one-item loss risk. On a live US or EU house, open **Load trades at this price** beside a proposed sale to inspect the units traded near that price. [Calculations and coverage](docs/market.md#craft-chains-and-recipe-payback)
+
 To build the Windows installer from source, install Node.js 22.12 or newer, pnpm, Rust with the MSVC toolchain, the Visual Studio C++ build tools and WebView2. Then run the following from the repository root. [Tauri Windows prerequisites](https://v2.tauri.app/start/prerequisites/)
 
 ```powershell
