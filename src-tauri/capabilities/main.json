@@ -2,5 +2,5 @@
   "identifier": "main",
   "description": "Local Goblin BI dashboard",
   "windows": ["main"],
-  "permissions": ["core:default"]
+  "permissions": ["core:default", "updater:allow-check", "updater:allow-download-and-install"]
 }

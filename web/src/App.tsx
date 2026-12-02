@@ -36,6 +36,7 @@ import { useAddonMarket } from './features/useAddonMarket'
 import { useHistoryCapture } from './features/useHistory'
 import { RecipeHistory } from './features/RecipeHistory'
 import { AddonSync } from './features/AddonSync'
+import { DesktopUpdates, useDesktopUpdates } from './features/DesktopUpdates'
 import {
   availableGold,
   batch,
@@ -116,6 +117,7 @@ function App() {
   const market = useMarket(),
     snap = market.snapshot
   const sync = useAddonSync()
+  const updates = useDesktopUpdates(sync.desktop)
   const liveSnapshot = !market.imported && market.mode === 'blizzard' && snap?.region === market.selection.region
     && snap.rulesetId === market.selection.rulesetId && snap.auctionHouseId === market.selection.auctionHouseId ? snap : null
   const addonMarket = useAddonMarket(liveSnapshot, sync.path)
@@ -560,6 +562,9 @@ function App() {
             </button>
           </div>
         </div>
+        {updates.offer && <div className="notice">
+          Goblin BI {updates.offer.version} is available. <button onClick={() => open('Settings')}>Review update</button>
+        </div>}
         {market.error && (
           <div className="notice error" role="alert">
             {market.error} {snap ? 'Showing the last successful snapshot.' : ''}
@@ -1001,6 +1006,7 @@ function App() {
           )}
           {dialog === 'Settings' && (
             <>
+              {sync.desktop && <DesktopUpdates updates={updates} />}
               <SettingsForm s={s} set={set} capitalSource={capitalSource} />
               <div className="tool-row settings-export">
                 <button onClick={() => download('goblin-settings.json', s)}>

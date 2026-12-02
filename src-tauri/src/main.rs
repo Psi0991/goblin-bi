@@ -20,6 +20,7 @@ fn main() {
         return;
     }
     tauri::Builder::default()
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(market)
         .manage(history::Downloads::default())
         .invoke_handler(tauri::generate_handler![

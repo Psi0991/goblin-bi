@@ -4,7 +4,9 @@ Goblin BI ranks World of Warcraft Forever crafts by projected gold earned per cr
 
 ## Run on Windows
 
-Run the Windows installer, then open **Goblin BI** from Start. The Tauri app includes the dashboard and connects directly to Blizzard and the demand feed. It runs without a terminal, local server or browser tab. Open **Market connection → Live Blizzard API** to configure a client. The desktop app stores it in Windows Credential Manager.
+Download the Windows x64 installer from the [latest GitHub release](https://github.com/Psi0991/goblin-bi/releases/latest), run it, then open **Goblin BI** from Start. The Tauri app includes the dashboard and connects directly to Blizzard and the demand feed. It runs without a terminal, local server or browser tab. Open **Market connection → Live Blizzard API** to configure a client. The desktop app stores it in Windows Credential Manager.
+
+Starting with 0.12.0, Goblin BI checks for updates at launch and every six hours while open. Choose **Review update → Install and restart** when you are ready, or open **Settings → Check for updates**. The app verifies the installer's signature before running it. For versions through 0.11.0, run the installer once to enable future in-app updates.
 
 The desktop app has its own settings and column layouts. To bring over your capital, inventory and planning assumptions, choose **Settings → Export settings** in the web app, then **Settings → Import settings** in the desktop app.
 
@@ -78,7 +80,13 @@ The engine in `web/src/engine` accepts a recipe, item records, a sorted listing 
 
 ## Addon
 
-Copy `addon/GoblinBI` into `World of Warcraft/_forever_/Interface/AddOns/`. Open your profession to discover learned recipes, then open the auction house or use `/goblinbi`. Use `/goblinbi export` for a character planning snapshot. The addon uses SavedVariables, native item textures, supported search events and separate confirmation clicks for purchases. [Installation, integration evidence and in-game verification](docs/addon.md)
+Download the **GoblinBI** addon ZIP from the [latest GitHub release](https://github.com/Psi0991/goblin-bi/releases/latest). Extract its `GoblinBI` folder into `World of Warcraft/_forever_/Interface/AddOns/`, replacing that folder when updating. From source, use `addon/GoblinBI`. Open your profession to discover learned recipes, then open the auction house or use `/goblinbi`. Use `/goblinbi export` for a character planning snapshot. The addon uses SavedVariables, native item textures, supported search events and separate confirmation clicks for purchases. [Installation and in-game verification](docs/addon.md)
+
+## Publishing a release
+
+Set the same stable version in `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml`, and `addon/GoblinBI/GoblinBI.toc`. Run `cargo check --manifest-path src-tauri/Cargo.toml` to update the package version in Cargo.lock. Commit the changes, tag that commit `vX.Y.Z`, and push the commit and tag. The [release workflow](.github/workflows/release.yml) runs the web, Rust, and Lua checks and publishes the Windows installer, detached signature, updater manifest, and addon ZIP together. A failed draft can be retried from Actions.
+
+The workflow signs with the repository Actions secret `TAURI_SIGNING_PRIVATE_KEY`. The corresponding public key is pinned in the desktop configuration. Keep a secure backup of the original private key. If it has a password, set `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` as well. [Tauri updater signing](https://v2.tauri.app/plugin/updater/#signing-updates)
 
 ## Verify
 
