@@ -16,6 +16,8 @@ Select a craft and open **History** to compare current profit with completed day
 
 Open **Economy** in the desktop app to scan the selected auction house for underpriced buys, overpriced inventory and possible market resets. Each trade shows its capital requirements and price evidence. A shared shopping plan reserves the character’s gold. Search for an exact gear suffix or choose **Uncommon gear** to compare like-for-like listings. [Economy calculations and coverage](docs/market.md#player-economy)
 
+Open **Economy → Craft to vendor** to rank batches by net gold per minute of crafting. Select a recipe to see its NPC payout, material purchases and owned stock used. When a larger batch earns more total gold, **Compare batches** shows its shopping quantities and return. Works with live, imported and fixture prices. [Vendor batch calculations](docs/market.md#craft-to-vendor)
+
 To build the Windows installer from source, install Node.js 22.12 or newer, pnpm, Rust with the MSVC toolchain, the Visual Studio C++ build tools and WebView2. Then run the following from the repository root. [Tauri Windows prerequisites](https://v2.tauri.app/start/prerequisites/)
 
 ```powershell

@@ -1054,6 +1054,9 @@ main {
 .history-credit a { color: var(--gold); text-decoration: underline; }
 .history-gap { padding: 20px 12px; background: var(--bg); color: var(--muted); }
 .economy { display:grid; gap:14px; margin-top:16px; }
+.econ-views { justify-self:start; max-width:100%; flex-wrap:wrap; }
+.vendor-scanner .econ-scan { min-width:0; }
+.vendor-scanner .econ-tier-list th:first-child { text-align:left; white-space:normal; }
 .economy .metrics { margin:0; }
 .economy .metric>strong { font-size:24px; }
 .econ-grid { display:grid; grid-template-columns:minmax(0,1.8fr) minmax(310px,1fr); gap:16px; align-items:start; }
@@ -1798,6 +1801,8 @@ footer img {
   }
 }
 @media (max-width: 440px) {
+  .topbar nav { column-gap:2px; flex-wrap:wrap; }
+  .topbar nav button { padding-inline:6px; }
   .context-bar, .context-left { flex-wrap: wrap; }
   .context-right { margin-left: auto; }
   .context-bar :is(select, button) { min-height: 44px; }

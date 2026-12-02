@@ -458,7 +458,7 @@ function App() {
                 ? (showMaterials
                   ? (profession === 'Enchanting' ? 'Compare the auction value of materials recovered from gear.' : 'Compare auction prices and demand for the materials you gather.')
                   : 'Find the most profitable crafts for your capital and materials.')
-                : screen === 'Economy' ? 'Compare current auctions with price history and plan trades for your wallet.' : screen === 'Planner'
+                : screen === 'Economy' ? 'Find auction trades and rank profitable vendor crafts by gold per minute.' : screen === 'Planner'
                   ? 'Allocate gold, materials, and crafting time across recipes.'
                   : 'Manage the materials available to your production plans.'}
             </p>
@@ -529,14 +529,14 @@ function App() {
               <button onClick={() => navigate('Inventory')}>Review inventory</button>
             </div>
           )}
-        {screen === 'Economy' && (sync.desktop && liveSnapshot ?
+        {screen === 'Economy' && (snap ?
           <Suspense fallback={<p role="status">Opening economy…</p>}><Economy
-            key={[liveSnapshot.region,liveSnapshot.rulesetId,liveSnapshot.auctionHouseId,sync.path].join('/')}
-            snap={liveSnapshot} book={book} s={s} items={items} revision={historyCapture.revision} warning={historyCapture.warning}
+            key={[snap.region,snap.rulesetId,snap.auctionHouseId,sync.path].join('/')}
+            snap={snap} book={book} s={s} items={items} recipes={recipes} skillLimits={skillLimits}
+            auctionTrades={sync.desktop && !!liveSnapshot} revision={historyCapture.revision} warning={historyCapture.warning}
             character={sync.path ?? 'manual'} transit={incoming}/></Suspense> :
-          <section className="panel econ-empty">{!sync.desktop ? 'Open Goblin BI Desktop to scan the auction house using local market history.'
-            : market.loading ? 'Loading the auction house…' : 'Connect a live Blizzard auction house to scan prices and depth.'}
-            {sync.desktop && !market.loading && <button onClick={()=>open('Market connection')}>Market connection</button>}</section>)}
+          <section className="panel econ-empty">{market.loading ? 'Loading the auction house…' : 'Load an auction snapshot to scan for profitable batches.'}
+            {!market.loading && <button onClick={()=>open('Market connection')}>Market connection</button>}</section>)}
         {screen === 'Terminal' && <div className="segments profession-views" role="group" aria-label="Profession activity">
           {materials && <button aria-pressed={showMaterials} className={showMaterials ? 'active' : ''} onClick={() => selectProfessionView(false)}>{materialTab}</button>}
           <button aria-pressed={!showMaterials} className={!showMaterials ? 'active' : ''} onClick={() => selectProfessionView(true)}>Crafts</button>

@@ -96,6 +96,14 @@ On 2026-11-29 the live US Normal Alliance refresh returned both authenticated Bl
 - AHledger offers attributed scan-derived prices and static game data. Median, minimum and quantity lack the full executable price distribution. [Open data](https://ahledger.com/data)
 - Forever AH exposes individual-item auctions and estimates volume using disappearances that can include cancellations. Its owner asks clients to throttle reads, so the application avoids crawling an entire catalog item by item. [API and methodology](https://forever-ah.com/api/)
 
+## Craft to vendor
+
+**Economy → Craft to vendor** checks modeled recipes with a positive vendor sell price and a known positive cast time. It quotes each batch size against the current reagent listings and vendor packs. Each row can use the available wallet independently, after the gold reserve and existing Economy shopping commitments. The development fixture uses its own example prices and ignores shopping commitments. Profession skill caps, output space, craft time, cooldown uses and maximum batch size apply. **Known recipes only** uses the current learned list.
+
+Batch profit equals the NPC payout for all guaranteed output units, less the entire purchase bill and the configured value of owned materials consumed. Extra units from indivisible purchases stay in inventory with no credit toward this batch. The minimum profit per craft and minimum return settings apply to the batch average. Vendor sales incur no auction cut and require no auction demand estimate or output listing.
+
+Each recipe ranks by its highest net profit per minute of active cast time. Equal rates favor higher batch profit. When another feasible batch earns more total gold, the detail panel can show either batch. Travel, shopping, cooldown waiting and recipe acquisition time or cost are outside the estimate.
+
 ## Normalized JSON import
 
 This small synthetic example is a complete, importable snapshot. All prices are integer copper. Each file represents one market and a single observation. Imported files claiming a live source are labeled imported. A fixture retains its fixture label. The importer rejects duplicate auction IDs within either book, missing prices, invalid quantities and inconsistent buyouts.

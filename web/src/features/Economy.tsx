@@ -2,12 +2,13 @@ import { useEffect, useMemo, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { Search, SlidersHorizontal, ShoppingBasket, Wallet, Layers3, Coins } from 'lucide-react'
 import { amount, IconTile, WalletBalance } from '../components/Display'
-import { availableGold, netRevenue, type Book, type Item, type Settings } from '../engine/economics'
+import { availableGold, netRevenue, type Book, type Item, type Recipe, type Settings } from '../engine/economics'
 import { defaultRules, economyBook, emptyEvidence, type HouseEvidence, type Rules } from '../engine/economy'
 import { economyItem } from '../data/economyCatalog'
 import { isSnapshotStale, type MarketSnapshot } from '../providers/snapshot'
 import { readPlan, reservedGold, scanItem, type Commitment, type ScanRow, type Side } from './economyScan'
 import { EconomyCharts } from './EconomyCharts'
+import { VendorScanner } from './VendorScanner'
 
 const sides: Side[] = ['Buy', 'Sell', 'Market resets']
 const scopes = ['Ranked', 'Speculative', 'All'] as const
@@ -388,6 +389,9 @@ export default function Economy({
   book,
   s,
   items,
+  recipes,
+  skillLimits,
+  auctionTrades,
   revision,
   warning,
   character,
@@ -397,6 +401,9 @@ export default function Economy({
   book: Book
   s: Settings
   items: Record<number, Item>
+  recipes: Recipe[]
+  skillLimits: Record<string, number>
+  auctionTrades: boolean
   revision: number
   warning: string
   character: string
@@ -406,7 +413,9 @@ export default function Economy({
   const planKey = ['goblin-bi/economy-plan/v1', region, rulesetId, auctionHouseId, character].join('/')
   const [plan, setPlan] = useState<Commitment[]>(() => readPlan(readLocal(planKey)))
   const [rules, setRules] = useState(loadRules),
-    [side, setSide] = useState<Side>('Buy')
+    [view, setView] = useState<Side | 'Craft to vendor'>('Buy')
+  const vendorView = view === 'Craft to vendor' || !auctionTrades
+  const side = view === 'Craft to vendor' ? 'Buy' : view
   const [scope, setScope] = useState<(typeof scopes)[number]>('Ranked'),
     [query, search] = useState(''),
     [page, setPage] = useState(0)
@@ -443,6 +452,7 @@ export default function Economy({
     storeLocal('goblin-bi/economy-rules', rules)
   }, [rules])
   useEffect(() => {
+    if (vendorView) return
     let alive = true
     setPending(true)
     void invoke<HouseEvidence>('economy_read', { house: { region, rulesetId, auctionHouseId } })
@@ -461,7 +471,7 @@ export default function Economy({
     return () => {
       alive = false
     }
-  }, [region, rulesetId, auctionHouseId, revision, generation])
+  }, [vendorView, region, rulesetId, auctionHouseId, revision, generation])
   const [now, setNow] = useState(() => Math.floor(Date.now() / 1000))
   useEffect(() => {
     const tick = () => setNow(Math.floor(Date.now() / 1000))
@@ -469,7 +479,7 @@ export default function Economy({
     const timer = setInterval(tick, 60000)
     return () => clearInterval(timer)
   }, [snap])
-  const allItems = useMemo(() => economyBook(book), [book])
+  const allItems = useMemo(() => vendorView ? [] : economyBook(book), [book, vendorView])
   const rows = useMemo(
     () =>
       allItems
@@ -572,8 +582,8 @@ export default function Economy({
         : [...previous, entry],
     )
   }
-  function openSide(next: Side) {
-    setSide(next)
+  function openSide(next: Side | 'Craft to vendor') {
+    setView(next)
     setPage(0)
     setFocus(undefined)
     setOverrides({})
@@ -597,8 +607,22 @@ export default function Economy({
       </th>
     )
   }
+  const tradeViews = <div className="segments econ-views" role="group" aria-label="Trade views">
+    {[...sides, 'Craft to vendor' as const].map(name => {
+      const active = vendorView ? name === 'Craft to vendor' : name === side
+      return <button key={name} disabled={!auctionTrades && name !== 'Craft to vendor'} aria-pressed={active}
+        className={active ? 'active' : ''} onClick={() => openSide(name)}>{name}</button>
+    })}
+  </div>
+  if (vendorView) return <section className="economy" aria-label="Player economy">
+    {tradeViews}
+    {!auctionTrades && <p className="hint">Buy, Sell and Market resets use live auction history in Goblin BI Desktop.</p>}
+    <VendorScanner book={book} s={s} items={items} recipes={recipes} skillLimits={skillLimits}
+      reserved={snap.source === 'fixture' ? 0 : held} />
+  </section>
   return (
     <section className="economy" aria-label="Player economy">
+      {tradeViews}
       <div className="metrics">
         {[
           [Wallet, 'Character capital', <WalletBalance copper={s.capital} />],
@@ -651,18 +675,6 @@ export default function Economy({
       <div className="econ-grid">
         <section className="panel econ-scan">
           <div className="econ-toolbar">
-            <div className="segments" aria-label="Trade views">
-              {sides.map((name) => (
-                <button
-                  key={name}
-                  aria-pressed={side === name}
-                  className={side === name ? 'active' : ''}
-                  onClick={() => openSide(name)}
-                >
-                  {name}
-                </button>
-              ))}
-            </div>
             <label className="search">
               <Search size={15} />
               <input

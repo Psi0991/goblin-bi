@@ -24,6 +24,7 @@ import {
   type Settings,
 } from '../src/engine/economics'
 import { allocate } from '../src/engine/portfolio'
+import { vendorBatches } from '../src/engine/vendor'
 import { parseConfig } from '../src/config'
 import { items as catalogItems, recipes as catalogRecipes, professions, professionBanner, recipeBook } from '../src/data/catalog'
 import { createFixtureSnapshot } from '../src/providers/fixture'
@@ -70,6 +71,49 @@ test('days of supply uses listed units across stacks and distinguishes zero sale
   assert.equal(marketSupply(undefined, 5).days, 0)
 })
 const book = indexListings([outputs, commodity(1, 4, 20), commodity(1, 4, 50), commodity(1, 2, 120)])
+const vendorItems = { ...items, 2: { ...items[2], vendorSell: 100 } }
+test('vendor ranks the fastest profitable batch, preserves the best total, and ignores auction exit settings', () => {
+  const slow = { ...recipe, id: 11, craftSeconds: 60, outputQty: 3 }
+  const inputs = indexListings(book.get(1)!)
+  const [fast, second] = vendorBatches([slow, recipe], vendorItems, inputs,
+    cfg({ demandCap: 0, feeBps: 9900, saleMode: 'custom', customSales: { 2: 1 } }), 0)
+  assert.equal(fast.recipe.id, 10)
+  assert.deepEqual(fast.fastest, { crafts: 2, units: 4, seconds: 40, payout: 400,
+    cash: 80, ownedValue: 0, profit: 320, perMinute: 480 })
+  assert.equal(fast.mostGold.crafts, 4)
+  assert.equal(fast.mostGold.profit, 520)
+  assert.ok(second.mostGold.profit > fast.mostGold.profit)
+  assert.ok(second.fastest.perMinute < fast.fastest.perMinute)
+})
+test('vendor charges complete lots and vendor packs, including when the first craft loses money', () => {
+  for (const [catalog, offers] of [
+    [vendorItems, indexListings([stack(10, 300)])],
+    [{ ...vendorItems, 1: { ...items[1], vendorBuy: 30, vendorPackSize: 10 } }, new Map()],
+  ] as const) {
+    assert.deepEqual(vendorBatches([recipe], catalog, offers, cfg({ maxBatch: 1 }), 0), [])
+    const [row] = vendorBatches([recipe], catalog, offers, cfg({ maxBatch: 3, capital: 500, reserve: 100 }), 100)
+    assert.equal(row.fastest.crafts, 3)
+    assert.equal(row.fastest.profit, 300)
+    assert.deepEqual(vendorBatches([recipe], catalog, offers, cfg({ capital: 500, reserve: 100 }), 101), [])
+  }
+})
+test('vendor respects space, time, cooldowns, return thresholds, and owned stock valuation', () => {
+  const limited = { ...recipe, cooldownGroup: 'metal' }
+  const settings = cfg({ minutes: 1, slots: 1, cooldowns: { metal: 4 }, useBank: true, liquidation: true,
+    inventory: { 1: { bags: 0, bank: 4, alts: 0, auctions: 0 } } })
+  const [row] = vendorBatches([limited], vendorItems, book, settings, 0)
+  assert.equal(row.fastest.crafts, 2) // One slot holds five output units.
+  assert.equal(row.fastest.cash, 0)
+  assert.equal(row.fastest.ownedValue, 76)
+  assert.equal(row.fastest.profit, 324)
+  for (const changes of [{ minProfit: 163 }, { minRoi: 430 }, { minutes: 0 }, { cooldowns: { metal: 0 } }]) {
+    assert.deepEqual(vendorBatches([limited], vendorItems, book, { ...settings, ...changes }, 0), [])
+  }
+  assert.equal(vendorBatches([limited], vendorItems, book, cfg(), 0)[0].fastest.crafts, 1)
+  assert.deepEqual(vendorBatches([{ ...recipe, craftSeconds: undefined }], vendorItems, book, settings, 0), [])
+  assert.deepEqual(vendorBatches([recipe], items, book, settings, 0), [])
+  assert.deepEqual(vendorBatches([recipe], vendorItems, new Map(), settings, 0), [])
+})
 for (const v of shared.cases)
   test('TypeScript/Lua parity · ' + v.name, () => {
     assert.equal(netRevenue(v.outputQty * v.salePrice, v.feeBps), v.netRevenue)

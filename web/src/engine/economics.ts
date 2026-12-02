@@ -280,7 +280,7 @@ export function quote(sorted: Listing[], needed: number, vendor?: number, packSi
   }
   return best && Number.isSafeInteger(best.cost) ? best : null
 }
-export function batch(r: Recipe, items: Record<number, Item>, book: Book, s: Settings, count: number) {
+export function batchMaterials(r: Recipe, items: Record<number, Item>, book: Book, s: Settings, count: number) {
   let cash = 0,
     opportunity = 0,
     consumed = 0,
@@ -329,41 +329,27 @@ export function batch(r: Recipe, items: Record<number, Item>, book: Book, s: Set
   opportunity = Math.round(opportunity)
   valued = valued && Number.isSafeInteger(opportunity)
   const cost = supply && valued ? exactCopper(opportunity + consumed) : null
+  return { shopping, cash: supply ? cash : null, opportunity: valued ? opportunity : null, cost }
+}
+export function batch(r: Recipe, items: Record<number, Item>, book: Book, s: Settings, count: number) {
+  const materials = batchMaterials(r, items, book, s, count)
+  const { cash, cost } = materials
   const sale = expectedSale(r, book, s),
     lotGross = sale === null ? null : exactCopper(sale * r.outputQty),
     gross = lotGross === null ? null : exactCopper(count * lotGross)
   const net = gross === null || lotGross === null ? null : count * netRevenue(lotGross, s.feeBps)
   return {
     count,
-    shopping,
-    cash: supply ? cash : null,
-    opportunity: valued ? opportunity : null,
-    cost,
+    ...materials,
     net,
     gross,
     profit: cost === null || net === null ? null : net - cost,
-    balanceGain: net === null || !supply ? null : net - cash,
-    remaining: supply ? s.capital - cash : null,
+    balanceGain: net === null || cash === null ? null : net - cash,
+    remaining: cash === null ? null : s.capital - cash,
   }
 }
-export function production(
-  r: Recipe,
-  items: Record<number, Item>,
-  book: Book,
-  s: Settings,
-  demand?: number,
-  committedOutput = 0,
-) {
-  const output = items[r.outputId],
-    holding = s.inventory[r.outputId] ?? emptyHolding
-  const demandUnits = Math.min(s.demandCap ?? Infinity, (s.useDemand ? demand : undefined) ?? Infinity)
-  const demandLimit =
-    demandUnits === Infinity
-      ? null
-      : Math.max(
-          0,
-          Math.floor((demandUnits - owned(holding, s) - holding.auctions - committedOutput) / r.outputQty),
-        )
+export function craftLimits(r: Recipe, output: Item | undefined, s: Settings, committedOutput = 0) {
+  const holding = s.inventory[r.outputId] ?? emptyHolding
   const group = r.cooldownGroup ?? String(r.id)
   const cooldownLimit = s.cooldowns[group] ?? (r.cooldownSeconds || r.cooldownGroup ? 1 : null)
   const timeLimit =
@@ -379,6 +365,26 @@ export function production(
                 output.stackSize)) /
               r.outputQty,
           )
+  return { cooldownLimit, timeLimit, space }
+}
+export function production(
+  r: Recipe,
+  items: Record<number, Item>,
+  book: Book,
+  s: Settings,
+  demand?: number,
+  committedOutput = 0,
+) {
+  const holding = s.inventory[r.outputId] ?? emptyHolding
+  const demandUnits = Math.min(s.demandCap ?? Infinity, (s.useDemand ? demand : undefined) ?? Infinity)
+  const demandLimit =
+    demandUnits === Infinity
+      ? null
+      : Math.max(
+          0,
+          Math.floor((demandUnits - owned(holding, s) - holding.auctions - committedOutput) / r.outputQty),
+        )
+  const { cooldownLimit, timeLimit, space } = craftLimits(r, items[r.outputId], s, committedOutput)
   const has = Math.min(
     ...r.reagents.map((x) => Math.floor(owned(s.inventory[x.itemId] ?? emptyHolding, s) / x.quantity)),
   )
