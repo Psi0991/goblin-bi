@@ -31,6 +31,7 @@ import {
 import { harvests, professionBanner, professionIcons, professions, recipeBook, type CatalogRecipe } from './data/catalog'
 import { characterItems, characterRecipes, characterSettings, observedCooldowns } from './providers/addon'
 import { useAddonSync } from './features/useAddonSync'
+import { useAddonMarket } from './features/useAddonMarket'
 import { AddonSync } from './features/AddonSync'
 import {
   availableGold,
@@ -82,6 +83,8 @@ function App() {
   const market = useMarket(),
     snap = market.snapshot
   const sync = useAddonSync()
+  const addonMarket = useAddonMarket(!market.imported && market.mode === 'blizzard' && snap?.region === market.selection.region
+    && snap.rulesetId === market.selection.rulesetId && snap.auctionHouseId === market.selection.auctionHouseId ? snap : null, sync.path)
   const [manual, set] = useState<Settings>(() => {
       const saved = initial.settings
       return saved.feeHouseId && saved.feeHouseId !== market.selection.auctionHouseId
@@ -888,7 +891,7 @@ function App() {
       </main>
       {dialog && (
         <Modal title={dialog === 'Recipe book' ? profession + ' recipe book' : dialog} close={() => open('')}>
-          {dialog === 'Addon sync' && <AddonSync sync={sync} />}
+          {dialog === 'Addon sync' && <AddonSync sync={sync} market={addonMarket} live={market.mode === 'blizzard' && !market.imported} />}
           {dialog === 'Recipe book' && <RecipeBook profession={profession} entries={professionBook} known={knownRecipes}
             unknownLabel={unknownLabel} book={snap ? book : undefined}
             initialQuery={bookFocus?.name ?? (showMaterials ? '' : query)} focusId={bookFocus?.id} />}

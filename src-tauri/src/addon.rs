@@ -31,8 +31,7 @@ fn characters(root: &Path) -> Vec<PathBuf> {
     files
 }
 
-#[tauri::command]
-pub async fn addon_files() -> Vec<PathBuf> {
+pub(super) fn wow_roots() -> Vec<PathBuf> {
     let mut roots: Vec<_> = ["ProgramFiles(x86)", "ProgramFiles"]
         .iter()
         .filter_map(std::env::var_os)
@@ -43,7 +42,12 @@ pub async fn addon_files() -> Vec<PathBuf> {
             roots.push(PathBuf::from(format!("{drive}:/{folder}")));
         }
     }
-    let mut files: Vec<_> = roots.iter().flat_map(|p| characters(p)).collect();
+    roots
+}
+
+#[tauri::command]
+pub async fn addon_files() -> Vec<PathBuf> {
+    let mut files: Vec<_> = wow_roots().iter().flat_map(|p| characters(p)).collect();
     files.sort();
     files.dedup();
     files
@@ -55,7 +59,7 @@ pub struct SaveFile {
     content: String,
 }
 
-fn saved_file(path: &Path) -> bool {
+pub(super) fn saved_file(path: &Path) -> bool {
     let named = |p: &Path, name: &str| {
         p.file_name()
             .and_then(|v| v.to_str())

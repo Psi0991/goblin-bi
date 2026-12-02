@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { isTauri } from '@tauri-apps/api/core'
 import {
   DEFAULT_MARKET,
   fixtureProvider,
@@ -40,6 +41,7 @@ export function useMarket() {
   const current = useRef<MarketSnapshot | null>(null)
   useEffect(() => {
     const ac = new AbortController()
+    let timer: ReturnType<typeof setTimeout> | undefined
     const load = async () => {
       setLoading(true)
       setError('')
@@ -76,11 +78,15 @@ export function useMarket() {
       } catch (e) {
         if (!ac.signal.aborted) setError(e instanceof Error ? e.message : 'Market unavailable.')
       } finally {
-        if (!ac.signal.aborted) setLoading(false)
+        if (!ac.signal.aborted) {
+          setLoading(false)
+          if (source === 'blizzard' && isTauri())
+            timer = setTimeout(() => refresh(v => v + 1), 15 * 60_000)
+        }
       }
     }
     void load()
-    return () => ac.abort()
+    return () => { ac.abort(); clearTimeout(timer) }
   }, [pref, selection, version, imported])
   const apply = useCallback((selection: MarketSelection, mode: MarketMode) => {
     const value = { selection, mode }

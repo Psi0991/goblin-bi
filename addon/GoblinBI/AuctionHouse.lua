@@ -542,9 +542,7 @@ function G.auctionEvent(event, first, second)
         end
         G.receivedPurchase(order.id, order.units, order.delivery.expected)
         order.delivery.expected = order.delivery.expected + order.units
-        if G.db.fee == order.houseFee or (G.db.feeDetected == false and not order.houseFee) then G.books[order.id] = nil end
-        local saved = G.db.marketBooks and G.db.marketBooks[order.id]
-        if saved and saved.fee == order.houseFee then saved.purchased = true end
+        G.invalidateBook(order.id, order.houseFee)
         return updateAfterPurchase(order, "Purchased " .. order.units .. " × " .. G.itemName(order.id) .. ".")
     elseif event == "AUCTION_HOUSE_SHOW_ERROR" and not op and pendingPurchase then
         local unconfirmed = pendingPurchase

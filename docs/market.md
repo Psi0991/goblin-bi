@@ -1,6 +1,6 @@
 # Market data
 
-Goblin BI keeps one selected house in browser memory. Opening live mode, switching markets and refreshing request a new snapshot. Filters, pricing scenarios and inventory edits run locally. The fixture is a deterministic set of invented development prices for selected catalog items. Its timestamp is fixed, demand is unknown and reloading it cannot make it current.
+Goblin BI loads one selected house at a time. Opening live mode, switching markets and refreshing request a new snapshot. The desktop app also refreshes live prices every 15 minutes while open and writes fresh price ladders to the installed addon. The web app refreshes on demand. Filters, pricing scenarios and inventory edits run locally. The fixture is a deterministic set of invented development prices for selected catalog items. Its timestamp is fixed, demand is unknown and reloading it cannot make it current.
 
 ## Enable Blizzard
 

@@ -10,6 +10,8 @@ The desktop app has its own settings and column layouts. To bring over your capi
 
 **Addon sync** watches the selected WoW Forever character’s GoblinBI.lua file. Open your professions and bank in game, then use `/goblinbi sync` or log out to publish gold, holdings, recipes, cooldowns and market observations. The desktop planner picks up the save automatically. [Character sync setup and data coverage](docs/addon.md#desktop-character-sync)
 
+In **Live Blizzard API** mode, the desktop app refreshes the selected house on launch and every 15 minutes while open. **Addon sync** shows when those prices are ready for WoW. Log in or use `/reload` to load them. The addon uses the newest applicable price for each item. [Desktop auction prices](docs/addon.md#desktop-auction-prices)
+
 To build the Windows installer from source, install Node.js 22.12 or newer, pnpm, Rust with the MSVC toolchain, the Visual Studio C++ build tools and WebView2. Then run the following from the repository root. [Tauri Windows prerequisites](https://v2.tauri.app/start/prerequisites/)
 
 ```powershell

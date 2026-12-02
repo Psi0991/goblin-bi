@@ -1,10 +1,13 @@
 import { useState } from 'react'
 import { characterLabel, type useAddonSync } from './useAddonSync'
+import type { useAddonMarket } from './useAddonMarket'
 import { items } from '../data/catalog'
 import { dateLabel, Money, WalletBalance } from '../components/Display'
 import { download } from '../config'
 
-export function AddonSync({ sync }: { sync: ReturnType<typeof useAddonSync> }) {
+export function AddonSync({ sync, market, live }: {
+  sync: ReturnType<typeof useAddonSync>; market: ReturnType<typeof useAddonMarket>; live: boolean
+}) {
   const [manual, setManual] = useState(sync.path ?? '')
   const { save } = sync
   const paths = [...new Set([...sync.files, ...(sync.path ? [sync.path] : [])])]
@@ -23,6 +26,12 @@ export function AddonSync({ sync }: { sync: ReturnType<typeof useAddonSync> }) {
       </form>
     </details>
     <p role="status">{sync.state}{sync.status && save ? ' Showing the last successful import.' : ''}</p>
+    <section className="form-stack" aria-label="Auction prices for the addon">
+      <strong>Auction prices for the addon</strong>
+      <div role="status">{market?.message ?? (live ? 'Waiting for a live snapshot.' : 'Select Live Blizzard API in Market connection to send prices.')}{market?.path && market.snapshot.asOf && ' · ' + dateLabel(market.snapshot.asOf)}</div>
+      {market?.path && <small style={{ overflowWrap: 'anywhere' }}>{market.path}</small>}
+      <p className="hint">Goblin BI refreshes the selected live market every 15 minutes while open. Log in or use /reload in WoW to load the latest file. Newer in-game searches take priority.</p>
+    </section>
     {save && <>
       <div className="field-grid">
         <div>Character gold<br/><WalletBalance copper={save.capital} /></div>

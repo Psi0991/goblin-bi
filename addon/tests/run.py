@@ -49,6 +49,8 @@ def main():
     lines.append(f'assert(loadfile({extra}))(G, folder)')
     panel = json.dumps((root / "addon/tests/batch-panel.lua").as_posix())
     lines.append(f'assert(loadfile({panel}))(G, folder)')
+    desktop = json.dumps((root / "addon/tests/desktop-market.lua").as_posix())
+    lines.append(f'assert(loadfile({desktop}))(G, folder)')
     source = "\n".join(lines)
     if args.library:
         run_with_library(args.library, source)

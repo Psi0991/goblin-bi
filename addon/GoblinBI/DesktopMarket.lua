@@ -1,0 +1,1 @@
+-- The desktop app replaces this file with the selected Blizzard market at refresh.
