@@ -1,10 +1,15 @@
 import game from './game.json'
+import iconIndex from './game-icons.json'
 import { economyItem } from './economyCatalog'
 
-export interface Item {
+export interface IconArt {
+  icon: string
+  iconFallbacks?: string[]
+}
+
+export interface Item extends IconArt {
   id: number
   name: string
-  icon: string
   iconFileDataId?: number
   quality?: string
   description?: string
@@ -46,14 +51,27 @@ if (import.meta.env?.MODE) {
   native = manifests['./native-icons.local.json'] ?? {}
 }
 
-function icon(id: number, family: string): string {
-  return native[id] ?? '/assets/symbols/' + family + '.svg'
+const iconNames: Record<number, string> = iconIndex.names
+const itemTextures: Record<number, number> = iconIndex.items
+
+function artwork(id: number, family: string): IconArt {
+  const name = iconNames[id]
+  const urls: string[] = []
+  if (native[id]) urls.push(native[id])
+  if (name) urls.push('https://render.worldofwarcraft.com/us/icons/56/' + name + '.jpg',
+    'https://wow.zamimg.com/images/wow/icons/large/' + name + '.jpg')
+  urls.push('/assets/symbols/' + family + '.svg')
+  return { icon: urls[0], iconFallbacks: urls.slice(1) }
+}
+
+export function itemArtwork(itemId: number, family: string, fileDataId?: number) {
+  return artwork(fileDataId || itemTextures[itemId], family)
 }
 
 export const items: Record<number, Item> = Object.fromEntries(
   game.items.map(({ artFamily, ...item }) => [
     item.id,
-    { ...item, icon: icon(item.iconFileDataId, artFamily) },
+    { ...item, ...itemArtwork(item.id, artFamily, item.iconFileDataId) },
   ]),
 )
 export const recipes: Recipe[] = game.recipes
@@ -87,13 +105,13 @@ const professionSymbols: Record<string, string> = {
   Engineering: 'copper', 'First Aid': 'linen', Fishing: 'azure', Herbalism: 'herb',
   Leatherworking: 'amber', Mining: 'mineral', Skinning: 'copper', Tailoring: 'linen',
 }
-export const professionIcons: Record<string, string> = Object.fromEntries(
-  professions.map((name) => [name, icon(textureIds[name], professionSymbols[name])]),
+export const professionIcons: Record<string, IconArt> = Object.fromEntries(
+  professions.map((name) => [name, artwork(textureIds[name], professionSymbols[name])]),
 )
 export const interfaceIcons = {
-  gold: icon(game.interfaceIcons.gold, 'gold'),
-  silver: icon(game.interfaceIcons.silver, 'silver'),
-  copper: icon(game.interfaceIcons.copper, 'copper'),
-  qualityFrame: icon(game.interfaceIcons.qualityFrame, 'frame'),
-  slot: icon(game.interfaceIcons.slot, 'frame'),
+  gold: artwork(game.interfaceIcons.gold, 'gold').icon,
+  silver: artwork(game.interfaceIcons.silver, 'silver').icon,
+  copper: artwork(game.interfaceIcons.copper, 'copper').icon,
+  qualityFrame: artwork(game.interfaceIcons.qualityFrame, 'frame').icon,
+  slot: artwork(game.interfaceIcons.slot, 'frame').icon,
 }

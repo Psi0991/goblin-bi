@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, type ReactNode } from 'react'
 import { IconTile, Money } from '../components/Display'
-import { materialName, type Item } from '../data/catalog'
+import { itemArtwork, materialName, type Item } from '../data/catalog'
 import { listingPricePercentiles, type MarketItem } from '../engine/economy'
 import { AuctionDepth } from './EconomyCharts'
 import { ItemPriceHistory, type PriceHistorySource } from './ItemPriceHistory'
@@ -66,7 +66,7 @@ export default function IngredientMarket({ id, item, listing, snapshotLoaded, ow
     <section className="panel econ-detail" aria-label="Item market">
       <div className="econ-detail-head">
         <small>Economy / Buy · Item {id}</small>
-        <h2 tabIndex={-1} ref={heading}>{item && <IconTile item={item}/>} {name}</h2>
+        <h2 tabIndex={-1} ref={heading}><IconTile item={item ?? { id, name, ...itemArtwork(id, 'amber') }}/> {name}</h2>
       </div>
       <dl className="econ-facts">
         <div><dt>Lowest auction ask</dt><dd>{listing ? <Money value={listing.ask}/> : snapshotLoaded ? 'None listed' : 'Market unavailable'}</dd></div>

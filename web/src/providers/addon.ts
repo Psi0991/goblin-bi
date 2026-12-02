@@ -1,5 +1,5 @@
 import { readCharacterTable, type LuaTable, type LuaValue } from './savedVariables'
-import { items, recipes } from '../data/catalog'
+import { itemArtwork, items, recipes } from '../data/catalog'
 import { emptyHolding, type Settings } from '../engine/economics'
 
 function table(value: LuaValue | undefined): LuaTable {
@@ -99,7 +99,7 @@ export function characterItems(save: AddonSave | null, now: number) {
   if (!save) return items
   const updated = { ...items }
   for (const id of Object.keys(save.inventory ?? save.bank)) {
-    if (!updated[+id]) updated[+id] = { id: +id, name: label(save.names[id]) || 'Item ' + id, icon: '/assets/symbols/amber.svg' }
+    if (!updated[+id]) updated[+id] = { id: +id, name: label(save.names[id]) || 'Item ' + id, ...itemArtwork(+id, 'amber') }
   }
   for (const [id, offer] of Object.entries(save.vendors)) {
     if (updated[+id] && offer.at <= now && now - offer.at < 86400)

@@ -55,7 +55,7 @@ import {
 } from './engine/economics'
 import { allocate } from './engine/portfolio'
 import { download, parseConfig, readSettings } from './config'
-import { DailyDemand, dateLabel, DaysOfSupply, IconTile, Modal, Money, Numeric, pct, Percentiles, Tip, WalletBalance } from './components/Display'
+import { DailyDemand, dateLabel, DaysOfSupply, GameIcon, IconTile, Modal, Money, Numeric, pct, Percentiles, Tip, WalletBalance } from './components/Display'
 import { Curve } from './components/Curve'
 import { RecipeCharacter, RecipeRequirements } from './components/RecipeRequirements'
 import { SalePrices } from './components/SalePrices'
@@ -535,7 +535,7 @@ function App() {
             </button>
             {screen !== 'Economy' && <><span className="context-divider" />
             <label className="profession">
-              <img alt="" width="17" height="17" src={professionIcons[profession]} />
+              <GameIcon art={professionIcons[profession]} size={17} />
               <select
                 aria-label="Profession"
                 value={profession}

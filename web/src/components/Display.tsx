@@ -1,6 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { X, FlaskConical } from 'lucide-react'
+import type { IconArt } from '../data/catalog'
 import type { Book, Item, MarketSupply, Percentile, Recipe } from '../engine/economics'
 import { percentiles } from '../engine/economics'
 
@@ -77,19 +78,21 @@ export const dateLabel = (s: string | null) =>
         timeZoneName: 'short',
       })
     : 'Unknown'
+export function GameIcon({ art, size }: { art: IconArt; size?: number }) {
+  const [failed, setFailed] = useState({ icon: '', count: 0 })
+  const attempt = failed.icon === art.icon ? failed.count : 0
+  const src = attempt ? art.iconFallbacks?.[attempt - 1] : art.icon
+  return src ? <img alt="" width={size} height={size} loading="lazy" referrerPolicy="no-referrer" src={src}
+    onError={() => setFailed({ icon: art.icon, count: attempt + 1 })} /> : <FlaskConical />
+}
 export function IconTile({ item, large = false }: { item?: Item; large?: boolean }) {
-  const [failed, setFailed] = useState('')
   return (
     <span
       className={
         'item-icon ' + (large ? 'large ' : '') + 'quality-' + (item?.quality ?? 'common').toLowerCase()
       }
     >
-      {item?.icon && failed !== item.icon ? (
-        <img loading="lazy" alt="" src={item.icon} onError={() => setFailed(item.icon)} />
-      ) : (
-        <FlaskConical />
-      )}
+      {item ? <GameIcon art={item} /> : <FlaskConical />}
     </span>
   )
 }

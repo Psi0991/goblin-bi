@@ -5,7 +5,7 @@ import { Search, SlidersHorizontal, ShoppingBasket, Wallet, Layers3, Coins } fro
 import { amount, IconTile, WalletBalance } from '../components/Display'
 import { availableGold, emptyHolding, owned, netRevenue, type Book, type Item, type Recipe, type Settings } from '../engine/economics'
 import { economyBook, ingredientMarketItem, emptyEvidence, type HouseEvidence, type Rules } from '../engine/economy'
-import { materialName } from '../data/catalog'
+import { itemArtwork, materialName } from '../data/catalog'
 import IngredientMarket from './IngredientMarket'
 import type { PriceHistorySource } from './ItemPriceHistory'
 import { economyItem } from '../data/economyCatalog'
@@ -749,13 +749,10 @@ export default function Economy({
                       <button className="econ-item" onClick={() => setFocus(row.item.id)}>
                         <IconTile
                           item={{
-                            ...items[row.item.base],
+                            ...(items[row.item.base] ?? itemArtwork(row.item.base, row.item.quality ? 'silver' : 'amber')),
                             id: row.item.base,
                             name: row.item.name,
                             quality: row.item.quality ?? items[row.item.base]?.quality,
-                            icon:
-                              items[row.item.base]?.icon ??
-                              '/assets/symbols/' + (row.item.quality ? 'silver' : 'amber') + '.svg',
                           }}
                         />
                         <span>

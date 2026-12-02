@@ -76,7 +76,13 @@ The revised First Aid, Fishing and Skinning banners used the Alchemy original an
 
 </details>
 
-## Authentic icons for local use
+## Game icons
+
+The desktop and web apps load item and profession icons from Blizzard’s image service. If Blizzard lacks a texture, the app tries Wowhead’s icon CDN. When both are unavailable, the app displays a bundled item-family symbol. Icon requests carry the texture name and omit the referrer. No API credentials are needed.
+
+The release includes a filename index built from the Forever item and appearance tables and the WoW community listfile. Rebuild it with `python tools/import-icon-names.py --fetch`. Crafted equipment with a zero item texture ID uses its default appearance. [Pinned interface filenames](https://github.com/wowdev/wow-listfile/blob/202611291806/parts/interface.csv)
+
+### Optional local icon export
 
 wow.export **0.2.20** introduced Forever support and **0.2.21** fixed local-build CDN fallback for `wowf`. The expanded catalogue's local extraction resolved **1,117 textures**, including items, crafting spells, all profession icons, coins and frames. [wow.export release history](https://github.com/Kruithne/wow.export/blob/main/CHANGELOG.md)
 
@@ -94,9 +100,9 @@ For another exporter version, open the matching `wowf` product in wow.export and
 node tools/process-icons.mjs "/path/to/exported/PNGs" 1.60.1.71139
 ```
 
-Private exports live in the ignored `web/public/assets/native/` directory. The ignored `web/src/data/native-icons.local.json` manifest selects them when Vite loads the catalogue. The web app serves them locally. A clean checkout displays the project’s original color-coded item symbols. The addon can use native textures directly through FileDataIDs or the game’s item APIs.
+Private exports live in the ignored `web/public/assets/native/` directory. The ignored `web/src/data/native-icons.local.json` manifest gives these textures priority in local builds. The addon uses native textures directly through FileDataIDs or the game’s item APIs.
 
-Blizzard retains its artwork and trademarks. wow.export’s MIT license governs the exporter software. Build shareable releases from a clean checkout with the original symbols, or supply artwork you have permission to distribute. Vite copies a checkout’s public assets into its production output. No Blizzard images are included in the tracked source. [Blizzard legal notices](https://www.blizzard.com/legal) · [wow.export project](https://github.com/Kruithne/wow.export)
+Blizzard retains its artwork and trademarks. wow.export’s MIT license governs the exporter software. Public releases bundle the filename index and the project’s original fallback symbols. Vite copies private exports into the production output when building from a checkout that contains them. [Blizzard legal notices](https://www.blizzard.com/legal) · [wow.export project](https://github.com/Kruithne/wow.export)
 
 ## Third-party notice
 
