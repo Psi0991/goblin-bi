@@ -24,6 +24,7 @@ import {
   type Settings,
 } from '../src/engine/economics'
 import { allocate } from '../src/engine/portfolio'
+import { craftingBudget, economyPlanKey, readPlan, reservedGold } from '../src/features/economyPlan'
 import { vendorBatches } from '../src/engine/vendor'
 import { parseConfig } from '../src/config'
 import { items as catalogItems, recipes as catalogRecipes, professions, professionBanner, recipeBook } from '../src/data/catalog'
@@ -71,6 +72,34 @@ test('days of supply uses listed units across stacks and distinguishes zero sale
   assert.equal(marketSupply(undefined, 5).days, 0)
 })
 const book = indexListings([outputs, commodity(1, 4, 20), commodity(1, 4, 50), commodity(1, 2, 120)])
+test('Planner and Within budget share the wallet left after Economy purchases and reset holdbacks', () => {
+  const wallet = cfg({ capital: 120, reserve: 10 })
+  const market = { region: 'us', rulesetId: 2, auctionHouseId: 111 }
+  const key = 'goblin-bi/economy-plan/v1/us/2/111/'
+  const storage = new Map([[key, JSON.stringify([
+    { id: 5, side: 'Buy', cost: 30, reserve: 0, qty: 1, target: 50, asOf: '2026-12-01T12:00:00Z' },
+    { id: 6, side: 'Market resets', cost: 45, reserve: 35, qty: 1, target: 80, asOf: '2026-12-01T12:00:00Z' },
+  ])]])
+  const budget = (planKey: string | null) => craftingBudget(wallet, reservedGold(readPlan(storage.get(planKey ?? '') ?? null)))
+  assert.equal(economyPlanKey(market, '', 'blizzard'), key)
+  const blocked = budget(key)
+  assert.deepEqual(allocate([recipe], items, book, blocked), [])
+  assert.equal(production(recipe, items, book, blocked).recommended, 0)
+  const stocked = { ...blocked, inventory: { 1: { ...emptyHolding, bags: 2 } } }
+  assert.deepEqual(allocate([recipe], items, book, stocked).map(row => [row.count, row.cash]), [[1, 0]])
+  assert.equal(wallet.reserve, 10)
+  assert.equal(wallet.capital, 120)
+
+  assert.equal(economyPlanKey(market, '', 'import'), key)
+  for (const scope of [economyPlanKey(market, '', 'fixture'), economyPlanKey(market, 'another character', 'blizzard'),
+    economyPlanKey({ ...market, auctionHouseId: 114 }, '', 'blizzard')]) {
+    assert.deepEqual(allocate([recipe], items, book, budget(scope)).map(row => row.cash), [80])
+  }
+  storage.set(key, JSON.stringify(readPlan(storage.get(key)!).filter(entry => entry.id === 5)))
+  const released = budget(key)
+  assert.equal(production(recipe, items, book, released).recommended, 2)
+  assert.deepEqual(allocate([recipe], items, book, released).map(row => row.cash), [80])
+})
 const vendorItems = { ...items, 2: { ...items[2], vendorSell: 100 } }
 test('vendor ranks the fastest profitable batch, preserves the best total, and ignores auction exit settings', () => {
   const slow = { ...recipe, id: 11, craftSeconds: 60, outputQty: 3 }

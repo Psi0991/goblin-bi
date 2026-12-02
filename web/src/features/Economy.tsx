@@ -10,7 +10,8 @@ import IngredientMarket from './IngredientMarket'
 import type { PriceHistorySource } from './ItemPriceHistory'
 import { economyItem } from '../data/economyCatalog'
 import { isSnapshotStale, type MarketSnapshot } from '../providers/snapshot'
-import { readPlan, reservedGold, scanItem, type Commitment, type ScanRow, type Side } from './economyScan'
+import { scanItem, type ScanRow, type Side } from './economyScan'
+import { reservedGold, type Commitment, type useEconomyPlan } from './economyPlan'
 import { EconomyCharts } from './EconomyCharts'
 import { VendorScanner } from './VendorScanner'
 import { CraftChains } from './CraftChains'
@@ -43,13 +44,6 @@ const number = (n: number | null | undefined) =>
 const duration = (h: number | null | undefined) =>
   h == null ? '—' : h < 1 ? Math.ceil(h * 60) + 'm' : h >= 48 ? number(h / 24) + 'd' : number(h) + 'h'
 const pct = (n: number | null | undefined) => (n == null ? '—' : number(n) + '%')
-function readLocal(key: string) {
-  try {
-    return localStorage.getItem(key)
-  } catch {
-    return null
-  }
-}
 function sortValue(row: ScanRow, key: Sort, side: Side) {
   switch (key) {
     case 'ask':
@@ -353,7 +347,8 @@ export default function Economy({
   auctionTrades,
   revision,
   warning,
-  character,
+  shoppingPlan,
+  craftingSettings,
   transit,
 }: {
   snap: MarketSnapshot
@@ -367,12 +362,12 @@ export default function Economy({
   auctionTrades: boolean
   revision: number
   warning: string
-  character: string
+  shoppingPlan: ReturnType<typeof useEconomyPlan>
+  craftingSettings: Settings
   transit: Record<number, number>
 }) {
   const { region, rulesetId, auctionHouseId } = snap
-  const planKey = ['goblin-bi/economy-plan/v1', region, rulesetId, auctionHouseId, character].join('/')
-  const [plan, setPlan] = useState<Commitment[]>(() => readPlan(readLocal(planKey)))
+  const { entries: plan, held, change: changePlan } = shoppingPlan
   const [rules, setRules] = useTradeRules(),
     [view, setView] = useNavField<EconomyView>('economyView', 'Buy')
   const side: Side = view === 'Buy' || view === 'Sell' || view === 'Market resets' ? view : 'Buy'
@@ -395,26 +390,6 @@ export default function Economy({
     [error, setError] = useState('')
   const [enriching, enrich] = useState(false),
     [generation, reload] = useState(0)
-  useEffect(() => {
-    const syncPlan = (event: StorageEvent) => {
-      if (event.key === planKey || event.key === null) setPlan(readPlan(readLocal(planKey)))
-    }
-    window.addEventListener('storage', syncPlan)
-    return () => window.removeEventListener('storage', syncPlan)
-  }, [planKey])
-  function changePlan(update: (previous: Commitment[]) => Commitment[]) {
-    const save = () => {
-      try {
-        const next = update(readPlan(localStorage.getItem(planKey)))
-        localStorage.setItem(planKey, JSON.stringify(next))
-        setPlan(next)
-      } catch {
-        setPlan(update)
-      }
-    }
-    if (navigator.locks) void navigator.locks.request(planKey, save).catch(save)
-    else save()
-  }
   useEffect(() => {
     if (!needsHouseEvidence) return
     let alive = true
@@ -508,8 +483,7 @@ export default function Economy({
           override,
         )
       : suggested
-  const held = reservedGold(plan),
-    cash = availableGold(s),
+  const cash = availableGold(s),
     free = cash - held
   const quote =
     selected &&
@@ -578,9 +552,7 @@ export default function Economy({
   const unlockRecipes = useMemo(() => limitedRecipes.filter(r => !characterSkills ||
     (Object.hasOwn(characterSkills, r.profession) && (characterSkills[r.profession] === null ||
       (r.skill !== undefined && r.skill <= characterSkills[r.profession]!)))), [limitedRecipes, characterSkills])
-  const reserved = snap.source === 'fixture' ? 0 : held
-  const researchSettings = useMemo(() => ({ ...s, capital: Math.max(0, s.capital - reserved) }), [s, reserved])
-  const inputs = { recipes: limitedRecipes, items, book, s: researchSettings, snap }
+  const inputs = { recipes: limitedRecipes, items, book, s: craftingSettings, snap }
   const historySource = { house: { region, rulesetId, auctionHouseId }, revision: revision + '/' + generation }
   const tradeDetail = auctionTrades && selected ? (
     <TradeDetail
@@ -617,7 +589,7 @@ export default function Economy({
   if (productionView) return <section className="economy" aria-label="Player economy">
     {tradeViews}
     {!auctionTrades && <p className="hint">Buy, Sell and Market resets use live auction history in Goblin BI Desktop.</p>}
-    {activeView === 'Craft to vendor' && <VendorScanner book={book} s={s} items={items} recipes={recipes} skillLimits={skillLimits} reserved={reserved}/>}
+    {activeView === 'Craft to vendor' && <VendorScanner book={book} s={s} items={items} recipes={recipes} skillLimits={skillLimits} reserved={held}/>}
     {activeView === 'Craft chains' && <CraftChains {...inputs}/>}
     {activeView === 'Recipe payback' && <RecipePayback {...inputs} recipes={unlockRecipes} share={rules.share} now={now} synced={!!characterSkills} openInTerminal={openInTerminal}/>}
     {activeView === 'Disenchant' && <DisenchantScanner {...inputs}/>}

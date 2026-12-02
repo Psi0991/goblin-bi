@@ -78,6 +78,7 @@ import { ProductMarketLink } from './components/EconomyItemLink'
 import { ColumnPicker, RecipeColumnHeaders } from './features/ColumnControls'
 import { budgetOptions, columnLayoutVersion, columns, moveColumn, perCraftOptions, readRecipeColumns, type Column } from './features/recipeColumns'
 import { useMarket } from './features/useMarket'
+import { craftingBudget, economyPlanKey, useEconomyPlan } from './features/economyPlan'
 import { defaultFeeBps, isSnapshotStale, knownHouses, knownRulesets } from './providers/market'
 
 const Economy = lazy(() => import('./features/Economy'))
@@ -131,11 +132,13 @@ function App() {
     }),
     [notice, report] = useState(initial.warning)
   const capitalSource = !sync.desktop || sync.path === '' ? 'manual' : sync.save?.capital === undefined ? 'waiting' : 'synced'
-  const s = useMemo(() => {
+  const walletSettings = useMemo(() => {
     const settings = sync.save ? characterSettings(manual, sync.save, sync.clock) : manual
     return capitalSource === 'waiting' ? { ...settings, capital: 0, characterLevel: sync.save?.characterLevel ?? null } : settings
   }, [manual, sync.save, sync.clock, capitalSource])
-  const wallet = capitalSource === 'waiting' ? undefined : s.capital
+  const shoppingPlan = useEconomyPlan(economyPlanKey(snap ?? market.selection, sync.path ?? 'manual', snap?.source ?? market.mode))
+  const s = useMemo(() => craftingBudget(walletSettings, shoppingPlan.held), [walletSettings, shoppingPlan.held])
+  const wallet = capitalSource === 'waiting' ? undefined : walletSettings.capital
   const spendable = wallet === undefined ? undefined : availableGold(s)
   const items = useMemo(() => characterItems(sync.save, sync.clock), [sync.save, sync.clock])
   const incoming = useMemo(() => Object.fromEntries(Object.entries(sync.save?.inventory ?? {}).map(([id,h])=>[id,h.transit ?? 0])),[sync.save])
@@ -594,11 +597,11 @@ function App() {
         {screen === 'Economy' && (snap ?
           <Suspense fallback={<p role="status">Opening economy…</p>}><Economy
             key={[snap.region,snap.rulesetId,snap.auctionHouseId,sync.path].join('/')}
-            snap={snap} book={book} s={s} items={items} recipes={recipes} skillLimits={skillLimits}
+            snap={snap} book={book} s={walletSettings} items={items} recipes={recipes} skillLimits={skillLimits}
             characterSkills={characterSkills}
             openInTerminal={openInTerminal}
             auctionTrades={sync.desktop && !!liveSnapshot} revision={historyCapture.revision} warning={historyCapture.warning}
-            character={sync.path ?? 'manual'} transit={incoming}/></Suspense> : economyItemId && economyView === 'Buy' ?
+            shoppingPlan={shoppingPlan} craftingSettings={s} transit={incoming}/></Suspense> : economyItemId && economyView === 'Buy' ?
           <Suspense fallback={<p role="status">Opening item…</p>}><IngredientMarket id={economyItemId} item={items[economyItemId]}
             snapshotLoaded={false} owned={owned(s.inventory[economyItemId] ?? emptyHolding, s)}
             source={sync.desktop && market.mode === 'blizzard' ? { house: market.selection, revision: String(historyCapture.revision) } : undefined}
@@ -920,6 +923,7 @@ function App() {
             {optimized && (
               <>
                 <div className="plan-summary">
+                  {shoppingPlan.held > 0 && <span>Reserved in Economy <WalletBalance copper={shoppingPlan.held} /></span>}
                   <span>
                     Spendable gold <WalletBalance copper={spendable} />
                   </span>
@@ -1007,9 +1011,9 @@ function App() {
           {dialog === 'Settings' && (
             <>
               {sync.desktop && <DesktopUpdates updates={updates} />}
-              <SettingsForm s={s} set={set} capitalSource={capitalSource} />
+              <SettingsForm s={walletSettings} set={set} capitalSource={capitalSource} />
               <div className="tool-row settings-export">
-                <button onClick={() => download('goblin-settings.json', s)}>
+                <button onClick={() => download('goblin-settings.json', walletSettings)}>
                   <Download size={14} />
                   Export settings
                 </button>

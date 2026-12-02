@@ -1,3 +1,4 @@
+import { reservedGold, type Commitment } from './economyPlan'
 import { availableGold, emptyHolding, owned, type Settings } from '../engine/economics'
 import {
   buyTrade,
@@ -13,42 +14,6 @@ import {
 import { isSnapshotStale, type MarketSnapshot } from '../providers/snapshot'
 
 export type Side = 'Buy' | 'Sell' | 'Market resets'
-export type Commitment = {
-  id: number
-  side: 'Buy' | 'Market resets'
-  qty: number
-  cost: number
-  reserve: number
-  target: number
-  asOf: string
-}
-export const reservedGold = (entries: Commitment[]) => entries.reduce((n, e) => n + e.cost + e.reserve, 0)
-export function readPlan(raw: string | null): Commitment[] {
-  try {
-    const rows: unknown = JSON.parse(raw ?? '[]')
-    if (!Array.isArray(rows)) return []
-    const seen = new Set<number>()
-    return rows.filter((e) => {
-      if (
-        !e ||
-        !Number.isSafeInteger(e.id) ||
-        !e.id ||
-        seen.has(e.id) ||
-        !['Buy', 'Market resets'].includes(e.side) ||
-        ![e.qty, e.cost, e.target].every((v) => Number.isSafeInteger(v) && v > 0) ||
-        !Number.isSafeInteger(e.reserve) ||
-        e.reserve < 0 ||
-        typeof e.asOf !== 'string' ||
-        !Number.isFinite(Date.parse(e.asOf))
-      )
-        return false
-      seen.add(e.id)
-      return true
-    })
-  } catch {
-    return []
-  }
-}
 export function scanItem(
   item: MarketItem,
   data: HouseEvidence,

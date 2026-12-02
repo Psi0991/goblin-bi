@@ -15,7 +15,8 @@ import {
   unknown,
   type Evidence,
 } from '../src/engine/economy'
-import { readPlan, reservedGold, scanItem } from '../src/features/economyScan'
+import { scanItem } from '../src/features/economyScan'
+import { readPlan, reservedGold } from '../src/features/economyPlan'
 import { priceDistribution } from '../src/features/priceDistribution'
 import { DEFAULT_MARKET, validateSnapshot, type MarketSnapshot } from '../src/providers/snapshot'
 
