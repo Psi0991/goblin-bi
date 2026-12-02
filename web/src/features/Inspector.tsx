@@ -34,6 +34,8 @@ import { download } from '../config'
 import { type MarketSnapshot } from '../providers/market'
 import { Check as Toggle, type Setter } from './Controls'
 import { RecipeHistory } from './RecipeHistory'
+import { SaleStressTest } from './SaleStressTest'
+import { updateLocation } from './navigation'
 
 export function Inspector({
   tab: requestedTab, selectTab, history,
@@ -172,7 +174,7 @@ export function Inspector({
           </button>
         ))}
       </div>
-      {tab==='History' && history && <RecipeHistory market={snapshot} r={r} items={items} s={s} profit={sc.profit} capture={history}/>}
+      {tab==='History' && history && <RecipeHistory market={snapshot} r={r} items={items} s={s} current={sc} asOf={snapshot.asOf} capture={history}/>}
       {tab === 'Analysis' && (
         <>
           {withinBudget && <div className="inspect-block">
@@ -495,6 +497,11 @@ export function Inspector({
               />
             </div>
           </div>
+          <button disabled={!count} onClick={() => updateLocation({ screen: 'Inventory', inventoryView: 'Stock coverage',
+            coverageBatch: { recipe: r.id, crafts: count }, coverageQuery: '', coveragePage: 0 })}>View batch stock coverage</button>
+          <SaleStressTest key={[snapshot.source, snapshot.region, snapshot.rulesetId, snapshot.auctionHouseId, snapshot.asOf].join('/')}
+            cost={detail.cost} crafts={count} outputQty={r.outputQty} id={r.outputId}
+            feeBps={s.feeBps} planned={sc.sale} ask={rows[0]?.unitPrice} snap={snapshot}/>
           <div>
             <div className="section-head">
               <h3>Production curve</h3>

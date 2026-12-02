@@ -3,11 +3,10 @@ import { dateLabel, WalletBalance } from '../components/Display'
 import { loadTrades, nearTarget, type TradeSample } from '../providers/tradeSample'
 import type { MarketSnapshot } from '../providers/snapshot'
 
-function ItemTrades({ snap, id, target }: { snap: MarketSnapshot; id: number; target: number }) {
+export function useTradeSample(snap: MarketSnapshot, id: number) {
   const [sample, setSample] = useState<TradeSample>()
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
-  const tally = sample && nearTarget(sample, target)
   async function load() {
     setLoading(true)
     setError('')
@@ -15,6 +14,12 @@ function ItemTrades({ snap, id, target }: { snap: MarketSnapshot; id: number; ta
     catch (e) { setError(e instanceof Error ? e.message : String(e)) }
     finally { setLoading(false) }
   }
+  return { sample, loading, error, load }
+}
+
+function ItemTrades({ snap, id, target }: { snap: MarketSnapshot; id: number; target: number }) {
+  const { sample, loading, error, load } = useTradeSample(snap, id)
+  const tally = sample && nearTarget(sample, target)
   return <section className="trade-evidence" aria-label="Trades near target">
     <h3>Trades near <WalletBalance copper={target}/></h3>
     {tally && sample && <>

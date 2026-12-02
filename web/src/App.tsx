@@ -68,6 +68,7 @@ import {
   type FilterState,
 } from './features/Controls'
 import { Inspector } from './features/Inspector'
+import { StockCoverage } from './features/StockCoverage'
 import { HarvestTable } from './features/HarvestTable'
 import { RecipeBook } from './features/RecipeBook'
 import { FavoriteRecipes, FavoriteStar, useRecipeFavorites } from './features/RecipeFavorites'
@@ -187,6 +188,8 @@ function App() {
   )
   const [withinBudget, setWithinBudget] = useNavField('withinBudget', initialBudget)
   const [inventorySort, setInventorySort] = useState(() => readInventorySort(view.inventorySort))
+  const [inventoryView, setInventoryView] = useNavField('inventoryView', 'Holdings')
+  const [coverageBatch] = useNavField<{ recipe: number; crafts: number } | null>('coverageBatch', null)
   const [layouts, setLayouts] = useState(() => readRecipeColumns(view))
   const layout = withinBudget ? 'budget' : 'perCraft'
   const columnOptions = withinBudget ? budgetOptions : perCraftOptions
@@ -248,7 +251,9 @@ function App() {
     ? 'Not recorded' : 'Not learned'
   const linkedTerminalId = screen === 'Terminal' ? linkedRecipe?.id : undefined
   const crafting = screen === 'Terminal' && !showMaterials
-  const needsRecipes = crafting || (screen === 'Planner' && optimized)
+  const showingCoverage = screen === 'Inventory' && inventoryView === 'Stock coverage'
+  const needsPortfolio = optimized && (screen === 'Planner' || (showingCoverage && !coverageBatch))
+  const needsRecipes = crafting || needsPortfolio
   const universe = useMemo(() => !needsRecipes ? [] : recipes.filter((r) => r.profession === profession &&
     (maxSkill === null || (r.skill !== undefined && r.skill <= maxSkill) || r.id === linkedTerminalId)),
     [needsRecipes, recipes, profession, maxSkill, linkedTerminalId])
@@ -375,7 +380,7 @@ function App() {
   }, [snap])
   const portfolio = useMemo(
     () =>
-      optimized && screen === 'Planner'
+      needsPortfolio
         ? allocate(
             ranked
               .filter((x) => !filter.known || knownRecipes.has(x.r.id))
@@ -386,8 +391,9 @@ function App() {
             dailyEstimates,
           )
         : [],
-    [ranked, book, s, dailyEstimates, optimized, screen, filter.known, items, knownRecipes],
+    [ranked, book, s, dailyEstimates, needsPortfolio, filter.known, items, knownRecipes],
   )
+  const previewRecipe = coverageBatch && recipes.find(r => r.id === coverageBatch.recipe)
   const plannedCash = portfolio.reduce((total, row) => total + row.cash, 0)
   const changeView = (budget: boolean) => {
     setWithinBudget(budget)
@@ -850,7 +856,7 @@ function App() {
                   <aside className="inspector panel"><h2>{selected.r.name}</h2>
                     <ProductMarketLink outputId={selected.r.outputId} name={items[selected.r.outputId]?.name}/>
                     <RecipeHistory market={market.selection}
-                    r={selected.r} items={items} s={s} profit={null} capture={historyCapture}/></aside>
+                    r={selected.r} items={items} s={s} capture={historyCapture}/></aside>
                 ) : (
                   <div className="panel empty">
                     <FlaskConical />
@@ -869,8 +875,15 @@ function App() {
             </div>
             <h2>Materials & finished goods</h2>
             {sync.save && <p className="hint">Character observations are active. <button onClick={() => open('Addon sync')}>Manage addon sync</button></p>}
-            <Inventory items={items} addon={sync.save} s={s} set={set} report={report}
-              sort={inventorySort} onSort={setInventorySort} />
+            <div className="tabs" aria-label="Inventory views">{['Holdings', 'Stock coverage'].map(name =>
+              <button key={name} aria-pressed={inventoryView === name} className={inventoryView === name ? 'selected' : ''}
+                onClick={() => setInventoryView(name)}>{name}</button>)}</div>
+            {showingCoverage ? <StockCoverage recipes={recipes} items={items} s={s} set={set} snap={snap}
+              batches={previewRecipe && coverageBatch ? [{ recipe: previewRecipe, count: coverageBatch.crafts }] : portfolio}
+              preview={!!previewRecipe} batchLabel={previewRecipe && coverageBatch ? previewRecipe.name + ' × ' + coverageBatch.crafts + ' crafts'
+                : optimized ? profession + ' planner batches' : 'No proposed batches'}/>
+              : <Inventory items={items} addon={sync.save} s={s} set={set} report={report}
+                sort={inventorySort} onSort={setInventorySort} />}
           </section>
         )}
         {screen === 'Planner' && (
@@ -889,6 +902,8 @@ function App() {
                 <ClipboardList size={15} />
                 {optimized ? 'Recalculate plan' : 'Generate plan'}
               </button>
+              {optimized && <button onClick={() => updateLocation({ screen: 'Inventory', inventoryView: 'Stock coverage',
+                coverageBatch: null, coveragePage: 0, coverageQuery: '' })}>View stock coverage</button>}
               <button onClick={() => open('Settings')}>
                 <Settings2 size={15} />
                 Constraints

@@ -1,9 +1,10 @@
+import { RuleInput, useTradeRules } from './TradeRules'
 import { useEffect, useMemo, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { Search, SlidersHorizontal, ShoppingBasket, Wallet, Layers3, Coins } from 'lucide-react'
 import { amount, IconTile, WalletBalance } from '../components/Display'
 import { availableGold, emptyHolding, owned, netRevenue, type Book, type Item, type Recipe, type Settings } from '../engine/economics'
-import { defaultRules, economyBook, ingredientMarketItem, emptyEvidence, type HouseEvidence, type Rules } from '../engine/economy'
+import { economyBook, ingredientMarketItem, emptyEvidence, type HouseEvidence, type Rules } from '../engine/economy'
 import { materialName } from '../data/catalog'
 import IngredientMarket from './IngredientMarket'
 import type { PriceHistorySource } from './ItemPriceHistory'
@@ -48,34 +49,6 @@ function readLocal(key: string) {
   } catch {
     return null
   }
-}
-function storeLocal(key: string, value: unknown) {
-  try {
-    localStorage.setItem(key, JSON.stringify(value))
-  } catch {
-    /* session remains usable */
-  }
-}
-const limits: Record<keyof Rules, [number, number]> = {
-  window: [7, 30],
-  hold: [0.05, 90],
-  share: [0.1, 100],
-  roi: [0, 10000],
-}
-function loadRules(): Rules {
-  const result = { ...defaultRules }
-  try {
-    const saved = JSON.parse(readLocal('goblin-bi/economy-rules') ?? '{}')
-    for (const key of Object.keys(result) as (keyof Rules)[]) {
-      const v = saved[key],
-        [min, max] = limits[key]
-      if (Number.isFinite(v) && v >= min && v <= max && (key !== 'window' || v === 7 || v === 30))
-        result[key] = v
-    }
-  } catch {
-    /* use defaults */
-  }
-  return result
 }
 function sortValue(row: ScanRow, key: Sort, side: Side) {
   switch (key) {
@@ -139,41 +112,6 @@ function Facts({ rows }: { rows: [string, string][] }) {
         </div>
       ))}
     </dl>
-  )
-}
-function RuleInput({
-  label,
-  value,
-  rule,
-  onChange,
-}: {
-  label: string
-  value: number
-  rule: keyof Rules
-  onChange: (n: number) => void
-}) {
-  const [min, max] = limits[rule]
-  return (
-    <label>
-      {label}
-      <input
-        key={value}
-        aria-label={label}
-        type="number"
-        step="any"
-        min={min}
-        max={max}
-        defaultValue={value}
-        onBlur={(e) => {
-          const n = e.target.valueAsNumber
-          if (Number.isFinite(n) && n >= min && n <= max) onChange(n)
-          else e.target.value = String(value)
-        }}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') e.currentTarget.blur()
-        }}
-      />
-    </label>
   )
 }
 function TradeDetail({
@@ -435,7 +373,7 @@ export default function Economy({
   const { region, rulesetId, auctionHouseId } = snap
   const planKey = ['goblin-bi/economy-plan/v1', region, rulesetId, auctionHouseId, character].join('/')
   const [plan, setPlan] = useState<Commitment[]>(() => readPlan(readLocal(planKey)))
-  const [rules, setRules] = useState(loadRules),
+  const [rules, setRules] = useTradeRules(),
     [view, setView] = useNavField<EconomyView>('economyView', 'Buy')
   const side: Side = view === 'Buy' || view === 'Sell' || view === 'Market resets' ? view : 'Buy'
   const [itemId, setItemId] = useNavField<number | undefined>('economyItem', undefined)
@@ -477,9 +415,6 @@ export default function Economy({
     if (navigator.locks) void navigator.locks.request(planKey, save).catch(save)
     else save()
   }
-  useEffect(() => {
-    storeLocal('goblin-bi/economy-rules', rules)
-  }, [rules])
   useEffect(() => {
     if (!needsHouseEvidence) return
     let alive = true

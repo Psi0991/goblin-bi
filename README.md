@@ -14,6 +14,12 @@ In **Live Blizzard API** mode, the desktop app refreshes the selected house on l
 
 Select a craft and open **History** to compare current profit with completed days, inspect reagent costs, and see historical demand and supply. The desktop app keeps market history in SQLite and backfills available US and EU history. [Coverage, sources and calculations](docs/market.md#desktop-market-history)
 
+**History → Profit change since yesterday** shows how the output price after fees and each reagent changed profit per craft. The comparison starts at yesterday’s last fully priced UTC hour and ends at today’s snapshot. Both use the current pricing settings.
+
+**Production → Sale-price stress test** plots the selected batch’s profit as you change the unit sale price. Compare the plan price, lowest ask and break-even, or load recent trade prices on a live US or EU house.
+
+**Inventory → Stock coverage** ranks finished goods by estimated days of stock using the demand share from Economy. Open **View batch stock coverage** from Production to see the days a specific quantity would add. **View stock coverage** in Planner includes all generated batches together.
+
 Open **Economy** in the desktop app to scan the selected auction house for underpriced buys, overpriced inventory and possible market resets. Each trade shows its capital requirements and price evidence. A shared shopping plan reserves the character’s gold. Search for an exact gear suffix or choose **Uncommon gear** to compare like-for-like listings. [Economy calculations and coverage](docs/market.md#player-economy)
 
 Open **Economy → Craft to vendor** to rank batches by net gold per minute of crafting. Select a recipe to see its NPC payout, material purchases and owned stock used. When a larger batch earns more total gold, **Compare batches** shows its shopping quantities and return. Works with live, imported and fixture prices. [Vendor batch calculations](docs/market.md#craft-to-vendor)

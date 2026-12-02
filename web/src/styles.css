@@ -15,6 +15,49 @@
   --mono: 'Cascadia Mono', Consolas, monospace;
   --serif: Georgia, 'Times New Roman', serif;
 }
+.profit-bridge, .sale-stress {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  border-block-start: 1px solid var(--line);
+  padding-block-start: 14px;
+}
+.profit-waterfall { list-style: none; margin: 0; padding: 0; }
+.profit-waterfall li {
+  display: grid;
+  grid-template-columns: minmax(6em, 1fr) minmax(45px, 1.3fr) minmax(4.3em, auto);
+  gap: 9px;
+  align-items: center;
+  min-height: 26px;
+  font-size: 12px;
+}
+.profit-waterfall li > :last-child { text-align: right; }
+.profit-waterfall li:first-child, .profit-waterfall li:last-child { font-weight: 650; }
+.waterfall-track { position: relative; height: 100%; }
+.waterfall-zero { position: absolute; inset-block: 0; border-left: 1px dotted var(--muted); }
+.waterfall-bar { position: absolute; height: 8px; top: calc(50% - 4px); min-width: 1px; }
+.waterfall-bar.total, .stress-mark { background: var(--gold); fill: var(--gold); }
+.waterfall-bar.gain { background: var(--green); }
+.waterfall-bar.loss { background: var(--red); }
+.stress-summary { margin: 0; font-size: 13px; }
+.stress-chart { width: 100%; display: block; background: var(--bg); border-radius: 4px; }
+.stress-chart text { fill: var(--muted); font-size: 11px; }
+.stress-zero { stroke: var(--muted); stroke-dasharray: 3 4; }
+.stress-line { fill: none; stroke: var(--green); stroke-width: 2; }
+.stress-cursor { fill: none; stroke: var(--gold); stroke-width: 2; }
+.stress-values { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
+.stress-values td, .stress-values th { padding: 5px 0; text-align: right; border-bottom: 1px solid var(--line); }
+.stress-values th:first-child { text-align: left; }
+.stress-values tbody th { font-weight: 450; }
+.stress-values thead, .stress-slider { color: var(--muted); font-size: 12px; }
+.stress-slider { display: grid; gap: 4px; }
+.stress-slider input { width: 100%; accent-color: var(--gold); }
+.sale-stress > button { justify-self: start; }
+.coverage-source, .coverage-controls { display: flex; align-items: end; gap: 12px; flex-wrap: wrap; }
+.coverage-source { align-items: center; font-size: 14px; }
+.coverage-controls > label:not(.check) { display: grid; gap: 4px; font-size: 12px; color: var(--muted); }
+.coverage-controls input[type=number] { width: 9em; }
+.stock-coverage { padding-top: 12px; }
 * {
   box-sizing: border-box;
 }

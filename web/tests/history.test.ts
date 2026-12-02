@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { historyDays, historyLine, itemPricePath } from '../src/features/historyChart'
-import { captureMarket, day, hour, recipeHistory, type Observation } from '../src/features/historyData'
+import { captureMarket, day, hour, profitBridge, recipeHistory, type Observation } from '../src/features/historyData'
 import { defaults, indexListings, scenario, type Item, type Recipe } from '../src/engine/economics'
 import { DEFAULT_MARKET, type MarketSnapshot } from '../src/providers/snapshot'
 import { distributionIndex, historicalSplit, priceUnderCursor, type DistributionReading } from '../src/features/distributionHistory'
@@ -169,6 +169,25 @@ test('local capture matches the live scenario and uses each book and demand publ
       current.profit,
     )
   }
+})
+
+test('waterfall uses the last fully matched hour yesterday even outside the plotted range; all steps reconcile', () => {
+  const recipe = { ...r, reagents: [...r.reagents, { itemId: 3, quantity: 1 }] }
+  const catalog = { ...items, 2: { ...items[2], vendorBuy: 3.5 }, 3: { ...items[2], id: 3, vendorBuy: 1.5 } }
+  const before = today - day + 2 * hour
+  const obsRows = [obs(1, before, 25), obs(2, before, 2), obs(3, before, 5), obs(1, before + hour, 250)]
+  const book = indexListings([{ itemId: 1, auctionId: 'out', buyout: 40, unitPrice: 40, quantity: 1, commodity: true }])
+  for (const saleMode of ['lowest', 'custom'] as const) {
+    const settings = { ...defaults, saleMode, customSales: { 1: 1 } }
+    const current = scenario(recipe, catalog, book, settings, 50)
+    const history = recipeHistory(obsRows, recipe, catalog, settings, 1, today + 23 * hour)
+    assert.equal(history.yesterday?.t, before)
+    const b = profitBridge(history.yesterday!, current, settings.feeBps)!
+    assert.equal(b.start + b.outputChange + b.materials.reduce((sum, m) => sum + m.change, 0), b.end)
+    assert.deepEqual(b.materials.map(m => m.id), [2, 3])
+    if (saleMode === 'custom') assert.equal(b.outputChange, 0)
+  }
+  assert.equal(recipeHistory(obsRows, recipe, catalog, defaults, 7, today + day).yesterday, undefined)
 })
 test('daily backfill and matched hourly results keep their distinct meanings', () => {
   const t = today - 45 * day

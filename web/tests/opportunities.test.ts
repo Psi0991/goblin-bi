@@ -1,9 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { defaults, emptyHolding, indexListings, type Recipe, type Listing } from '../src/engine/economics'
+import { batch, defaults, emptyHolding, indexListings, saleStress, type Recipe, type Listing } from '../src/engine/economics'
 import { craftRoutes, recipePaybacks } from '../src/engine/craftRoutes'
 import { disenchantRows } from '../src/engine/disenchant'
-import { parseTrades, nearTarget } from '../src/providers/tradeSample'
+import { parseTrades, nearTarget, recentTradePrice } from '../src/providers/tradeSample'
+import { stockCoverage } from '../src/engine/stockCoverage'
+import { DEFAULT_MARKET, type MarketSnapshot } from '../src/providers/snapshot'
 
 function lot(itemId: number, price: number, quantity: number, commodity = true, id = String(itemId)): Listing {
   return { itemId, quantity, auctionId: id, commodity, unitPrice: price, buyout: price * quantity }
@@ -15,6 +17,46 @@ const grenade: Recipe = {...shell, id: 11, name: 'Grenade', outputId: 3, recipeI
 const book = indexListings([lot(1,10,2,true,'raw-a'),lot(1,20,10,true,'raw-b'),
   lot(2,100,3),lot(3,140,4),lot(4,20,5,false),lot(5,75,1,false)])
 const s = {...defaults, feeBps:0}
+
+test('batch stress prices reconcile with the production quote and find the first profitable or flat price', () => {
+  const recipe = { ...shell, outputQty: 3 }
+  for (const feeBps of [0, 500, 1500, 9999]) {
+    const quote = batch(recipe, {}, book, { ...s, feeBps }, 3)
+    const model = saleStress(quote.cost, 3, recipe.outputQty, feeBps)!
+    assert.equal(model.profitAt(100), quote.profit)
+    assert.ok(model.profitAt(model.floor) >= 0 && model.profitAt(model.floor - 1) < 0)
+  }
+  assert.equal(saleStress(null, 1, 1, 500), null)
+  assert.equal(saleStress(0, 0, 1, 500), null)
+  assert.equal(saleStress(0, 1, 1, 500)?.floor, 0)
+})
+
+test('trade marker weights units and drops trades older than seven days', () => {
+  const end = Date.now(), trade = (price: number, units: number, age: number) =>
+    ({ price, units, stamp: end - age * 86400000, confirmed: null })
+  const sample = { end, start: null, capped: true, trades: [trade(100, 30, 8), trade(8, 6, 7), trade(5, 1, 2), trade(20, 1, 1)] }
+  assert.deepEqual(recentTradePrice(sample, end), { price: 8, units: 8 })
+  assert.equal(recentTradePrice(sample, end + 7 * 86400000), null)
+})
+
+test('stock coverage combines recipe yields, eligible stock and postings and distinguishes missing, sparse, stale and zero demand', () => {
+  const now = Date.now(), asOf = new Date(now).toISOString()
+  const snap: MarketSnapshot = { version: 1, ...DEFAULT_MARKET, source: 'import', listings: [], asOf,
+    demandAsOf: asOf, demand: { 2: 40 }, demandHours: { 2: 6 } }
+  const settings = { ...s, inventory: { 2: { bags: 4, bank: 7, alts: 3, auctions: 4 } } }
+  const batches = [{ recipe: { ...shell, outputQty: 3 }, count: 2 }, { recipe: shell, count: 2 }]
+  const read = (market: MarketSnapshot) => stockCoverage([shell], batches, settings, market, 10, now)[0]
+  assert.deepEqual(read(snap), { id: 2, onHand: 4, posted: 4, added: 8, reason: '', hours: 6, rate: 4, days: 2, extraDays: 2 })
+  assert.equal(stockCoverage([shell], batches, { ...settings, useBank: true, useAlts: true }, snap, 25, now)[0].days, 1.8)
+  assert.equal(stockCoverage([shell], batches, s, snap, 10, now)[0].days, 0)
+  for (const [changes, reason] of [[{ demand: {} }, 'No demand data'], [{ demand: { 2: 0 } }, 'No observed sales'],
+    [{ demandHours: { 2: 5 } }, 'Insufficient hours'], [{ demandAsOf: new Date(now - 7200001).toISOString() }, 'Stale demand']] as const) {
+    const row = read({ ...snap, ...changes })
+    assert.equal(row.reason, reason)
+    assert.equal(row.days, null)
+    assert.equal(row.extraDays, null)
+  }
+})
 
 test('route quotes combine shared raw demand and compare selling the intermediate', () => {
   const routes = craftRoutes(grenade,[shell,grenade],{},book,s,1)

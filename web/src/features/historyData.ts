@@ -8,6 +8,7 @@ import {
   type Listing,
   type Recipe,
   type Settings,
+  type Scenario,
 } from '../engine/economics'
 import type { MarketSnapshot } from '../providers/snapshot'
 import { exactMarketId, listingTiers } from '../engine/economy'
@@ -252,10 +253,29 @@ export function recipeHistory(
   }
   const completed = daily.filter((p) => p.t < currentDay && p.profit.value !== null)
   return {
+    yesterday: byDay.get(currentDay - day)?.filter(p => p.profit.value !== null).at(-1),
     points: showDaily ? daily.slice(-range) : hourly.filter((p) => p.t > currentHour - range * day),
     daily: showDaily,
     median: median(completed.map((p) => p.profit.value!)),
     observedDays: completed.length,
     profitableDays: completed.filter((p) => p.profit.value! > 0).length,
   }
+}
+
+export function profitBridge(previous: HistoryPoint, current: Scenario, feeBps: number) {
+  if (previous.profit.value === null || previous.sale.value === null || current.net === null ||
+      current.profit === null || previous.inputs.length !== current.prices.length) return null
+  const outputChange = current.net - netRevenue(previous.sale.value, feeBps)
+  let oldCost = 0, newCost = 0
+  const materials: { id: number; change: number }[] = []
+  for (const [i, input] of previous.inputs.entries()) {
+    const price = current.prices[i]
+    if (input.unit === null || price === null) return null
+    // Round cumulative bills so fractional vendor-pack prices reconcile to the scenario's copper total.
+    const priorDifference = Math.round(oldCost) - Math.round(newCost)
+    oldCost += input.unit * input.quantity
+    newCost += price * input.quantity
+    materials.push({ id: input.id, change: Math.round(oldCost) - Math.round(newCost) - priorDifference })
+  }
+  return { start: previous.profit.value, end: current.profit, outputChange, materials }
 }

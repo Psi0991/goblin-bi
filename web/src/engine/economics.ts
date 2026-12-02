@@ -350,6 +350,18 @@ export function batch(r: Recipe, items: Record<number, Item>, book: Book, s: Set
     remaining: cash === null ? null : s.capital - cash,
   }
 }
+
+export function saleStress(cost: number | null, crafts: number, outputQty: number, feeBps: number) {
+  if (cost === null || crafts <= 0) return null
+  // A batch sells as one lot per craft. Each lot must cover its share of the total bill.
+  const floor = breakEven(Math.ceil(cost / crafts), outputQty, feeBps)
+  const maxPrice = Math.floor(Number.MAX_SAFE_INTEGER / (crafts * outputQty))
+  if (floor === null || floor > maxPrice) return null
+  function profitAt(price: number) {
+    return crafts * netRevenue(price * outputQty, feeBps) - cost!
+  }
+  return { floor, maxPrice, profitAt }
+}
 export function craftLimits(r: Recipe, output: Item | undefined, s: Settings, committedOutput = 0) {
   const holding = s.inventory[r.outputId] ?? emptyHolding
   const group = r.cooldownGroup ?? String(r.id)

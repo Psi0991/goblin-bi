@@ -33,6 +33,18 @@ export function nearTarget(sample: TradeSample, target: number) {
   return { units, confirmed, unclassified, levels: [...levels].sort((a, b) => a[0] - b[0]) }
 }
 
+export function recentTradePrice(sample: TradeSample, now: number) {
+  const trades = sample.trades.filter(t => t.stamp >= now - 7 * 86400000 && t.stamp <= now)
+    .sort((a, b) => a.price - b.price)
+  const units = trades.reduce((sum, t) => sum + t.units, 0)
+  let cumulative = 0
+  for (const trade of trades) {
+    cumulative += trade.units
+    if (cumulative >= units / 2) return { price: trade.price, units }
+  }
+  return null
+}
+
 const cache = new Map<string, { expires: number; value: Promise<TradeSample> }>()
 export function loadTrades(house: MarketSelection, id: number) {
   if (!['us','eu'].includes(house.region) || !isPositiveInteger(id))

@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'react'
-import type { Item, Recipe, Settings } from '../engine/economics'
+import type { Item, Recipe, Scenario, Settings } from '../engine/economics'
 import type { MarketSelection } from '../providers/snapshot'
 import { amount, IconTile, Money, Tip } from '../components/Display'
 import { historyDays, historyLine } from './historyChart'
-import { day, hour, recipeHistory, type HistoryPoint, type HistoryRange, type HistoryResolution } from './historyData'
+import { day, hour, profitBridge, recipeHistory, type HistoryPoint, type HistoryRange, type HistoryResolution } from './historyData'
 import { EconomyItemLink } from '../components/EconomyItemLink'
 import { useNavField } from './navigation'
 import { useRecipeHistory } from './useHistory'
@@ -218,29 +218,62 @@ function HistoryChart({
   )
 }
 
+function ProfitWaterfall({ bridge, items }: {
+  bridge: NonNullable<ReturnType<typeof profitBridge>>; items: Record<number, Item>
+}) {
+  let total = bridge.start
+  const steps = [
+    { label: 'Yesterday', from: 0, to: total, subtotal: true },
+    ...[{ label: 'Output after fees', change: bridge.outputChange },
+      ...bridge.materials.map(m => ({ label: items[m.id]?.name ?? 'Item ' + m.id, change: m.change }))].map(step => {
+      const from = total
+      total += step.change
+      return { label: step.label, from, to: total, subtotal: false }
+    }),
+    { label: 'Today', from: 0, to: bridge.end, subtotal: true },
+  ]
+  const low = Math.min(0, ...steps.map(row => row.to)), high = Math.max(0, ...steps.map(row => row.to))
+  const x = (value: number) => (value - low) / (high - low || 1) * 100
+  return <ol className="profit-waterfall" aria-label="Change in projected profit per craft">
+    {steps.map(({ label, from, to, subtotal }, i) => <li key={i}>
+      <span>{label}</span>
+      <span className="waterfall-track" aria-hidden="true">
+        <i className="waterfall-zero" style={{ left: x(0) + '%' }}/>
+        <i className={'waterfall-bar ' + (subtotal ? 'total' : to < from ? 'loss' : 'gain')}
+          style={{ left: x(Math.min(from, to)) + '%', width: Math.abs(x(to) - x(from)) + '%' }}/>
+      </span>
+      <Money value={to - from} positive={!subtotal}/>
+    </li>)}
+  </ol>
+}
+
 export function RecipeHistory({
   market,
   r,
   items,
   s,
-  profit,
+  current, asOf,
   capture,
 }: {
   market: MarketSelection
   r: Recipe
   items: Record<number, Item>
   s: Settings
-  profit: number | null
+  current?: Scenario
+  asOf?: string | null
   capture: { revision: number; warning: string }
 }) {
   const [range, setRange] = useNavField<HistoryRange>('recipeHistoryRange', 7, 'replace'),
     [mode, setMode] = useNavField<Mode>('recipeHistoryMode', modes[0], 'replace'),
     [resolution, setResolution] = useNavField<HistoryResolution>('recipeHistoryResolution', 'auto', 'replace')
   const data = useRecipeHistory(market, [r.outputId, ...r.reagents.map((m) => m.itemId)], capture.revision)
+  const currentHour = Math.floor(Date.now() / (hour * 1000)) * hour
   const history = useMemo(
-    () => recipeHistory(data.records, r, items, s, range, Math.floor(Date.now() / 1000), resolution),
-    [data.records, r, items, s, range, resolution],
+    () => recipeHistory(data.records, r, items, s, range, currentHour, resolution),
+    [data.records, r, items, s, range, currentHour, resolution],
   )
+  const today = !!asOf && Math.floor(Date.parse(asOf) / (1000 * day)) === Math.floor(currentHour / day)
+  const bridge = today && current && history.yesterday && profitBridge(history.yesterday, current, s.feeBps)
   const missed = range - history.observedDays
   return (
     <section className="inspect-block history-panel" aria-label="Recipe history">
@@ -262,7 +295,7 @@ export function RecipeHistory({
       <div className="history-stats">
         <div>
           <small>Profit now</small>
-          <Money value={profit} positive />
+          <Money value={current?.profit} positive />
         </div>
         <div>
           <small>{range}-day median profit</small>
@@ -308,6 +341,16 @@ export function RecipeHistory({
         gives each completed UTC day equal weight. Current fee, vendor prices and sale settings apply.
         {!history.daily && range > 30 && ' Hourly detail is retained for 30 days.'}
       </small>
+      <section className="profit-bridge" aria-label="Profit change since yesterday">
+        <div className="section-head"><h3>Profit change since yesterday</h3>
+          {bridge && <Money value={bridge.end - bridge.start} positive/>}</div>
+        {bridge && history.yesterday ? <>
+          <ProfitWaterfall bridge={bridge} items={items}/>
+          <p className="hint">Per craft, from {localTime.format(history.yesterday.t * 1000)} to {localTime.format(Date.parse(asOf!))}.
+            Both use the selected prices and auction fee.</p>
+        </> : <p className="hint">{!today || current?.profit == null ? 'A priced snapshot from today is needed for this comparison.'
+          : data.loading ? 'Checking yesterday’s hourly prices…' : 'Yesterday has no hour with matching output and reagent prices.'}</p>}
+      </section>
       {data.loading && <small role="status">Loading market history…</small>}
       {(data.error || capture.warning) && <small role="status">{data.error || capture.warning}</small>}
       <div className="history-credit">
