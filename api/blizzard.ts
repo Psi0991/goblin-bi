@@ -56,11 +56,19 @@ export function normalizeListings(
     const price = commodity ? row.unit_price : row.buyout
     if (!isPositiveInteger(price)) badSchema()
     const auctionId = String(row.id)
+    const bonuses = row.item.bonus_lists
+    const bonusId = Array.isArray(bonuses) && bonuses.length === 1 && isPositiveInteger(bonuses[0]) ? bonuses[0] : undefined
+    const modifiedGear = ['rand', 'random_property_id', 'random_suffix', 'random_suffix_id', 'context', 'modifiers', 'bonus_list_ids']
+      .some(key => {
+        const value = (row.item as Record<string, unknown>)[key]
+        return Array.isArray(value) ? value.length > 0 : value != null && value !== 0 && value !== '0'
+      }) || (Array.isArray(bonuses) ? bonuses.length > 0 && !bonusId : bonuses != null)
     const buyout = commodity ? price * row.quantity : price
     if (!Number.isSafeInteger(buyout)) badSchema()
     // A bid update can appear as a second row for the same buyout and stock.
     const existing = listings.get(auctionId)
     if (existing) {
+      if (modifiedGear || existing.bonusId !== bonusId) existing.modifiedGear = true
       if (existing.itemId !== row.item.id || existing.quantity !== row.quantity || existing.buyout !== buyout)
         throw new MarketError(502, `Blizzard returned conflicting listings for ${commodity ? 'commodity' : 'ordinary'} auction ${auctionId}.`)
       continue
@@ -72,6 +80,8 @@ export function normalizeListings(
       buyout,
       unitPrice: commodity ? price : Math.ceil(price / row.quantity),
       commodity,
+      ...(bonusId ? { bonusId } : {}),
+      ...(modifiedGear ? { modifiedGear: true } : {}),
     })
   }
   return [...listings.values()]

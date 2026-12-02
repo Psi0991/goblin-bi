@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowDownUp,
   ArrowUpRight,
@@ -71,6 +71,8 @@ import { budgetOptions, columnLayoutVersion, columns, moveColumn, perCraftOption
 import { useMarket } from './features/useMarket'
 import { defaultFeeBps, isSnapshotStale, knownHouses, knownRulesets } from './providers/market'
 
+const Economy = lazy(() => import('./features/Economy'))
+
 const allFilters: FilterState = { known: false, ready: false, profitable: false, priced: false }
 function loadView() {
   try {
@@ -105,6 +107,7 @@ function App() {
   const wallet = capitalSource === 'waiting' ? undefined : s.capital
   const spendable = wallet === undefined ? undefined : availableGold(s)
   const items = useMemo(() => characterItems(sync.save, sync.clock), [sync.save, sync.clock])
+  const incoming = useMemo(() => Object.fromEntries(Object.entries(sync.save?.inventory ?? {}).map(([id,h])=>[id,h.transit ?? 0])),[sync.save])
   const recipes = useMemo(() => characterRecipes(sync.save), [sync.save])
   const addonCooldowns = useMemo(() => sync.save ? observedCooldowns(sync.save, sync.clock) : {}, [sync.save, sync.clock])
   const [dialog, open] = useState(() =>
@@ -406,6 +409,7 @@ function App() {
             {(
               [
                 ['Terminal', LayoutDashboard],
+                ['Economy', TrendingUp],
                 ['Planner', Layers3],
                 ['Inventory', Backpack],
               ] as const
@@ -445,7 +449,7 @@ function App() {
             <h1>
               {screen === 'Terminal'
                 ? (showMaterials ? (profession === 'Enchanting' ? 'Disenchanting terminal' : 'Gathering terminal') : 'Crafting terminal')
-                : screen === 'Planner'
+                : screen === 'Economy' ? 'Player economy' : screen === 'Planner'
                   ? 'Production planner'
                   : 'Inventory ledger'}
             </h1>
@@ -454,7 +458,7 @@ function App() {
                 ? (showMaterials
                   ? (profession === 'Enchanting' ? 'Compare the auction value of materials recovered from gear.' : 'Compare auction prices and demand for the materials you gather.')
                   : 'Find the most profitable crafts for your capital and materials.')
-                : screen === 'Planner'
+                : screen === 'Economy' ? 'Compare current auctions with price history and plan trades for your wallet.' : screen === 'Planner'
                   ? 'Allocate gold, materials, and crafting time across recipes.'
                   : 'Manage the materials available to your production plans.'}
             </p>
@@ -467,7 +471,7 @@ function App() {
               {market.selection.region.toUpperCase()} <i>/</i> {rule} <i>/</i> {marketName}
               <ChevronDown size={13} />
             </button>
-            <span className="context-divider" />
+            {screen !== 'Economy' && <><span className="context-divider" />
             <label className="profession">
               <img alt="" width="17" height="17" src={professionIcons[profession]} />
               <select
@@ -484,7 +488,7 @@ function App() {
                   <option key={v}>{v}</option>
                 ))}
               </select>
-            </label>
+            </label></>}
           </div>
           <div className="context-right">
             <span title={'Refreshed ' + dateLabel(market.refreshed)} className="snapshot-date">
@@ -525,6 +529,14 @@ function App() {
               <button onClick={() => navigate('Inventory')}>Review inventory</button>
             </div>
           )}
+        {screen === 'Economy' && (sync.desktop && liveSnapshot ?
+          <Suspense fallback={<p role="status">Opening economy…</p>}><Economy
+            key={[liveSnapshot.region,liveSnapshot.rulesetId,liveSnapshot.auctionHouseId,sync.path].join('/')}
+            snap={liveSnapshot} book={book} s={s} items={items} revision={historyCapture.revision} warning={historyCapture.warning}
+            character={sync.path ?? 'manual'} transit={incoming}/></Suspense> :
+          <section className="panel econ-empty">{!sync.desktop ? 'Open Goblin BI Desktop to scan the auction house using local market history.'
+            : market.loading ? 'Loading the auction house…' : 'Connect a live Blizzard auction house to scan prices and depth.'}
+            {sync.desktop && !market.loading && <button onClick={()=>open('Market connection')}>Market connection</button>}</section>)}
         {screen === 'Terminal' && <div className="segments profession-views" role="group" aria-label="Profession activity">
           {materials && <button aria-pressed={showMaterials} className={showMaterials ? 'active' : ''} onClick={() => selectProfessionView(false)}>{materialTab}</button>}
           <button aria-pressed={!showMaterials} className={!showMaterials ? 'active' : ''} onClick={() => selectProfessionView(true)}>Crafts</button>

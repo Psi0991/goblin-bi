@@ -1,20 +1,42 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import type { MarketSelection, MarketSnapshot } from '../providers/snapshot'
 import { captureMarket, type Observation } from './historyData'
+import { economyId } from '../data/economyCatalog'
 
 function selection({ region, rulesetId, auctionHouseId }: MarketSelection) {
   return { region, rulesetId, auctionHouseId }
 }
 export function useHistoryCapture(snapshot: MarketSnapshot | null) {
   const [status, setStatus] = useState({ revision: 0, warning: '' })
+  const receipts = useRef(new Map<string, { books: string; sales?: string | null }>())
   useEffect(() => {
     if (!isTauri() || snapshot?.source !== 'blizzard') return
     let active = true
     const house = selection(snapshot)
     async function save(live: MarketSnapshot) {
+      const key = [house.region, house.rulesetId, house.auctionHouseId].join('/')
+      const previous = receipts.current.get(key)
+      const books = [live.listingTimes?.auctions, live.listingTimes?.commodities].join('/')
+      const { salesForCapture } = await import('../providers/desktop')
+      const sales = previous?.sales === live.demandAsOf ? undefined : salesForCapture(live)
       const results = await Promise.allSettled([
-        invoke('history_record', { house, capture: captureMarket(live) }),
+        invoke('history_record', {
+          house,
+          capture: {
+            ...captureMarket(live),
+            sales,
+            lots:
+              previous?.books === books
+                ? undefined
+                : live.listings.flatMap((lot) => {
+                    const id = economyId(lot)
+                    return id === null
+                      ? []
+                      : [[lot.commodity, lot.auctionId, id, lot.unitPrice, lot.quantity]]
+                  }),
+          },
+        }).then(() => receipts.current.set(key, { books, sales: sales ? live.demandAsOf : previous?.sales })),
         invoke('history_backfill', { house, item: null }),
       ])
       if (active)

@@ -1,0 +1,302 @@
+use super::{db_path, err, now, open, House, Result, DAY, HOUR};
+use rusqlite::{params, Connection, OptionalExtension};
+use serde::Serialize;
+use std::collections::BTreeMap;
+use tauri::AppHandle;
+
+pub type Lot = (bool, String, i64, i64, i64);
+
+// Called inside the capture transaction. Each book has its own publication clock.
+pub(super) fn record_book(
+    db: &Connection,
+    market: &str,
+    commodity: bool,
+    stamp: i64,
+    lots: &[Lot],
+) -> Result<()> {
+    let previous: Option<i64> = db
+        .query_row(
+            "SELECT stamp FROM economy_book WHERE market=? AND commodity=?",
+            params![market, commodity],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(err)?;
+    if previous.is_some_and(|last| last >= stamp) {
+        return Ok(());
+    }
+    db.execute_batch("CREATE TEMP TABLE IF NOT EXISTS incoming(auction TEXT PRIMARY KEY,item INTEGER,price INTEGER,units INTEGER) WITHOUT ROWID; DELETE FROM incoming;").map_err(err)?;
+    let mut insert = db
+        .prepare_cached("INSERT INTO incoming VALUES (?,?,?,?)")
+        .map_err(err)?;
+    for (book, auction, item, price, units) in lots {
+        if *book != commodity {
+            continue;
+        }
+        if auction.is_empty() || *item == 0 || *price <= 0 || *units <= 0 {
+            return Err("Invalid economy listing.".into());
+        }
+        insert
+            .execute(params![auction, item, price, units])
+            .map_err(err)?;
+    }
+    if let Some(seconds) = previous.map(|t| stamp - t).filter(|d| *d <= 2 * HOUR) {
+        db.execute(
+            "INSERT INTO economy_intervals VALUES (?,?,?,?)",
+            params![market, commodity, stamp, seconds],
+        )
+        .map_err(err)?;
+        db.execute("INSERT INTO economy_arrivals
+          SELECT ?1,?2,?3,i.item,i.price,SUM(i.units-COALESCE(p.units,0))
+          FROM incoming i LEFT JOIN economy_lots p ON p.market=?1 AND p.commodity=?2 AND p.auction=i.auction AND p.item=i.item AND p.price=i.price
+          WHERE i.units>COALESCE(p.units,0) GROUP BY i.item,i.price",params![market,commodity,stamp]).map_err(err)?;
+    }
+    db.execute("INSERT OR REPLACE INTO economy_variant_prices SELECT ?1,item,?2,MIN(price) FROM incoming WHERE item<0 GROUP BY item",
+        params![market,stamp]).map_err(err)?;
+    db.execute(
+        "DELETE FROM economy_lots WHERE market=? AND commodity=?",
+        params![market, commodity],
+    )
+    .map_err(err)?;
+    db.execute(
+        "INSERT INTO economy_lots SELECT ?1,?2,auction,item,price,units FROM incoming",
+        params![market, commodity],
+    )
+    .map_err(err)?;
+    db.execute(
+        "INSERT OR REPLACE INTO economy_book VALUES (?,?,?)",
+        params![market, commodity, stamp],
+    )
+    .map_err(err)?;
+    Ok(())
+}
+
+pub(super) fn prune(db: &Connection, at: i64) -> Result<()> {
+    for table in [
+        "economy_intervals",
+        "economy_arrivals",
+        "economy_variant_prices",
+    ] {
+        db.execute(
+            &format!("DELETE FROM {table} WHERE stamp<?"),
+            [at - 32 * DAY],
+        )
+        .map_err(err)?;
+    }
+    db.execute("DELETE FROM economy_sales WHERE hour<?", [at - 32 * DAY])
+        .map_err(err)?;
+    Ok(())
+}
+
+#[derive(Default, Serialize)]
+struct Evidence {
+    // UTC day, representative ask, daily-low fallback
+    days: Vec<(i64, f64, bool)>,
+    recent: Option<f64>,
+    // Ask, mean inferred units per hour, hours sampled
+    sales: Vec<(i64, f64, i64)>,
+    proxy: Vec<(i64, f64, i64)>,
+    // Book, observed unit price, newly observed units
+    arrivals: Vec<(i64, i64, i64)>,
+}
+#[derive(Default, Serialize)]
+pub struct MarketEvidence {
+    items: BTreeMap<i64, Evidence>,
+    // Per book: distinct intervals, observed seconds, longest interval, latest end.
+    coverage: [[i64; 4]; 2],
+}
+fn median(values: &mut [i64]) -> f64 {
+    values.sort_unstable();
+    (values[(values.len() - 1) / 2] as f64 + values[values.len() / 2] as f64) / 2.
+}
+
+fn read(db: &Connection, market: &str, at: i64) -> Result<MarketEvidence> {
+    let mut result = MarketEvidence::default();
+    let today = at / DAY * DAY;
+    // Prefer the local live ask for each hour. One median per completed day gives every day equal weight.
+    let mut prices = db.prepare("WITH candidates AS (
+      SELECT item,bucket,ask,kind='live' AS priority FROM observations WHERE market=?1 AND bucket BETWEEN ?2 AND ?3 AND kind IN ('live','hour') AND ask>0
+      UNION ALL SELECT item,stamp,ask,1 FROM economy_variant_prices WHERE market=?1 AND stamp BETWEEN ?2 AND ?3
+    ), hourly AS (SELECT item,bucket,ask,row_number() OVER(PARTITION BY item,bucket/3600 ORDER BY priority DESC,bucket DESC) n FROM candidates)
+    SELECT item,bucket,ask FROM hourly WHERE n=1 ORDER BY item,bucket").map_err(err)?;
+    let mut per_day = BTreeMap::<(i64, i64), Vec<i64>>::new();
+    let mut recent = BTreeMap::<i64, Vec<i64>>::new();
+    let mut rows = prices
+        .query(params![market, today - 30 * DAY, at])
+        .map_err(err)?;
+    while let Some(row) = rows.next().map_err(err)? {
+        let (id, t, ask): (i64, i64, i64) = (
+            row.get(0).map_err(err)?,
+            row.get(1).map_err(err)?,
+            row.get(2).map_err(err)?,
+        );
+        if t >= at - DAY {
+            recent.entry(id).or_default().push(ask);
+        }
+        if t < today {
+            per_day.entry((id, t / DAY * DAY)).or_default().push(ask);
+        }
+    }
+    let mut daily = BTreeMap::new();
+    let mut fallback = db.prepare("SELECT item,bucket,ask FROM observations WHERE market=? AND bucket>=? AND bucket<? AND kind IN ('bulk','liveDay','hourDay') AND ask>0 ORDER BY CASE kind WHEN 'liveDay' THEN 2 WHEN 'bulk' THEN 1 ELSE 0 END").map_err(err)?;
+    let mut rows = fallback
+        .query(params![market, today - 30 * DAY, today])
+        .map_err(err)?;
+    while let Some(row) = rows.next().map_err(err)? {
+        daily.insert(
+            (
+                row.get::<_, i64>(0).map_err(err)?,
+                row.get::<_, i64>(1).map_err(err)?,
+            ),
+            (row.get::<_, f64>(2).map_err(err)?, true),
+        );
+    }
+    for (key, mut asks) in per_day {
+        daily.insert(key, (median(&mut asks), false));
+    }
+    for ((id, t), (ask, bulk)) in daily {
+        result
+            .items
+            .entry(id)
+            .or_default()
+            .days
+            .push((t, ask, bulk));
+    }
+    for (id, mut asks) in recent {
+        result.items.entry(id).or_default().recent = Some(median(&mut asks));
+    }
+
+    for (is_proxy,sql) in [(false,"SELECT item,ask,AVG(units),COUNT(*) FROM economy_sales WHERE market=?1 AND hour BETWEEN ?2 AND ?3 GROUP BY item,ask"),
+       (true,"WITH hourly AS (SELECT item,bucket/3600 h,ask,row_number() OVER(PARTITION BY item,bucket/3600 ORDER BY bucket DESC) n FROM observations WHERE market=?1 AND kind='live' AND bucket BETWEEN ?2 AND ?3),
+         rates AS (SELECT item,bucket/3600 h,demand,row_number() OVER(PARTITION BY item,bucket/3600 ORDER BY bucket DESC) n FROM observations WHERE market=?1 AND kind='rate' AND hours>=12 AND bucket BETWEEN ?2 AND ?3)
+         SELECT h.item,h.ask,AVG(r.demand)/24.0,COUNT(*) FROM hourly h JOIN rates r ON r.item=h.item AND r.h=h.h WHERE h.n=1 AND r.n=1 GROUP BY h.item,h.ask")] {
+        let mut stmt=db.prepare(sql).map_err(err)?;
+        let mut rows=stmt.query(params![market,at-30*DAY,at]).map_err(err)?;
+        while let Some(r)=rows.next().map_err(err)? {
+            let item=result.items.entry(r.get(0).map_err(err)?).or_default();
+            let sample=(r.get(1).map_err(err)?,r.get(2).map_err(err)?,r.get(3).map_err(err)?);
+            if is_proxy {item.proxy.push(sample)} else {item.sales.push(sample)}
+        }
+    }
+    let mut stmt=db.prepare("SELECT commodity,COUNT(*),SUM(seconds),MAX(seconds),MAX(stamp) FROM economy_intervals WHERE market=? AND stamp BETWEEN ? AND ? GROUP BY commodity").map_err(err)?;
+    let mut rows = stmt.query(params![market, at - 7 * DAY, at]).map_err(err)?;
+    while let Some(r) = rows.next().map_err(err)? {
+        result.coverage[usize::from(r.get::<_, bool>(0).map_err(err)?)] = [
+            r.get(1).map_err(err)?,
+            r.get(2).map_err(err)?,
+            r.get(3).map_err(err)?,
+            r.get(4).map_err(err)?,
+        ];
+    }
+    let mut stmt=db.prepare("SELECT item,commodity,price,SUM(units) FROM economy_arrivals WHERE market=? AND stamp BETWEEN ? AND ? GROUP BY item,commodity,price").map_err(err)?;
+    let mut rows = stmt.query(params![market, at - 7 * DAY, at]).map_err(err)?;
+    while let Some(r) = rows.next().map_err(err)? {
+        result
+            .items
+            .entry(r.get(0).map_err(err)?)
+            .or_default()
+            .arrivals
+            .push((
+                r.get(1).map_err(err)?,
+                r.get(2).map_err(err)?,
+                r.get(3).map_err(err)?,
+            ));
+    }
+    Ok(result)
+}
+
+#[tauri::command]
+pub async fn economy_read(app: AppHandle, house: House) -> Result<MarketEvidence> {
+    let path = db_path(&app)?;
+    let market = house.key()?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut db = open(path)?;
+        let tx = db.transaction().map_err(err)?;
+        read(&tx, &market, now())
+    })
+    .await
+    .map_err(err)?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn sample(id: &str, item: i64, units: i64) -> Lot {
+        (false, id.to_string(), item, 100, units)
+    }
+    #[test]
+    fn arrivals_use_distinct_publications_and_keep_suffixes_and_houses_separate() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(include_str!("../history.sql")).unwrap();
+        db.execute_batch(include_str!("economy.sql")).unwrap();
+        let t = 20000 * DAY + 100;
+        record_book(
+            &db,
+            "a",
+            false,
+            t,
+            &[sample("1", -51, 3), sample("2", -52, 5)],
+        )
+        .unwrap();
+        record_book(&db, "b", false, t, &[sample("9", -51, 20)]).unwrap();
+        record_book(
+            &db,
+            "a",
+            false,
+            t + 600,
+            &[sample("1", -51, 2), sample("3", -52, 5)],
+        )
+        .unwrap();
+        record_book(&db, "a", false, t + 600, &[sample("4", -51, 30)]).unwrap();
+        record_book(&db, "a", false, t + 200, &[]).unwrap();
+        let data = read(&db, "a", t + 610).unwrap();
+        assert_eq!(data.coverage[0], [1, 600, 600, t + 600]);
+        assert!(data.items[&-51].arrivals.is_empty());
+        assert_eq!(data.items[&-52].arrivals, vec![(0, 100, 5)]);
+        assert_eq!(data.items[&-52].recent, Some(100.));
+        assert!(read(&db, "b", t + 610).unwrap().items[&-51]
+            .arrivals
+            .is_empty());
+        record_book(&db, "a", false, t + 4 * HOUR, &[sample("5", -51, 90)]).unwrap();
+        let data = read(&db, "a", t + 4 * HOUR).unwrap();
+        assert_eq!(data.coverage[0][0], 1);
+        assert!(data.items[&-51].arrivals.is_empty());
+    }
+    #[test]
+    fn reopening_v1_preserves_history_and_computes_one_typical_ask_per_completed_day() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("history.db");
+        let db = Connection::open(&path).unwrap();
+        db.execute_batch(include_str!("../history.sql")).unwrap();
+        db.pragma_update(None, "user_version", 1).unwrap();
+        let t = 20000 * DAY;
+        for (stamp, price, kind) in [
+            (t, 2, "bulk"),
+            (t + 10, 100, "live"),
+            (t + HOUR, 200, "live"),
+            (t + 2 * HOUR, 400, "hour"),
+            (t + DAY, 3, "bulk"),
+        ] {
+            super::super::store(
+                &db,
+                "a",
+                &super::super::Point {
+                    item: 1,
+                    bucket: stamp,
+                    observed: stamp,
+                    ask: Some(price),
+                    kind: kind.into(),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        }
+        drop(db);
+        let db = open(path).unwrap();
+        let evidence = read(&db, "a", t + 2 * DAY).unwrap();
+        assert_eq!(
+            evidence.items[&1].days,
+            [(t, 200., false), (t + DAY, 3., true)]
+        );
+    }
+}

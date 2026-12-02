@@ -11,6 +11,8 @@ export interface MarketListing {
   unitPrice: number
   buyout: number
   commodity: boolean
+  modifiedGear?: boolean
+  bonusId?: number
 }
 
 export interface MarketSnapshot extends MarketSelection {
@@ -125,6 +127,8 @@ export function validateSnapshot(input: unknown): MarketSnapshot {
       unitPrice: row.unitPrice,
       buyout: row.buyout,
       commodity: row.commodity,
+      ...(row.modifiedGear === true ? { modifiedGear: true } : {}),
+      ...(isPositiveInteger(row.bonusId) ? { bonusId: row.bonusId } : {}),
     }
   })
   const snapshot: MarketSnapshot = {

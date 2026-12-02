@@ -10,6 +10,8 @@ export type Listing = {
   unitPrice: number
   buyout: number
   commodity: boolean
+  modifiedGear?: boolean
+  bonusId?: number
 }
 export type Book = Map<number, Listing[]>
 export function marketSupply(listings: Listing[] | undefined, demand?: number) {

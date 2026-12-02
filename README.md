@@ -14,6 +14,8 @@ In **Live Blizzard API** mode, the desktop app refreshes the selected house on l
 
 Select a craft and open **History** to compare current profit with completed days, inspect reagent costs, and see historical demand and supply. The desktop app keeps market history in SQLite and backfills available US and EU history. [Coverage, sources and calculations](docs/market.md#desktop-market-history)
 
+Open **Economy** in the desktop app to scan the selected auction house for underpriced buys, overpriced inventory and possible market resets. Each trade shows its capital requirements and price evidence. A shared shopping plan reserves the character’s gold. Search for an exact gear suffix or choose **Uncommon gear** to compare like-for-like listings. [Economy calculations and coverage](docs/market.md#player-economy)
+
 To build the Windows installer from source, install Node.js 22.12 or newer, pnpm, Rust with the MSVC toolchain, the Visual Studio C++ build tools and WebView2. Then run the following from the repository root. [Tauri Windows prerequisites](https://v2.tauri.app/start/prerequisites/)
 
 ```powershell

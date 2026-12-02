@@ -2,6 +2,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { createBlizzardReader, MarketError } from '../../../api/blizzard'
 import { cachedDemand } from '../../../api/demand'
 import { isRecord, type MarketSelection, type MarketSnapshot } from './snapshot'
+import { hourlySales } from './economySales'
 
 async function command<T>(name: string, args?: Record<string, unknown>): Promise<T> {
   try {
@@ -21,9 +22,17 @@ const reader = createBlizzardReader(async (region, path) => {
   const time = typeof doc.modified === 'string' ? Date.parse(doc.modified) : NaN
   return { data: doc.data, modified: Number.isFinite(time) ? new Date(time).toISOString() : null }
 })
+let currentSales: ReturnType<typeof hourlySales> = null
+export function salesForCapture(snapshot: MarketSnapshot) {
+  const key = snapshot.region + '-2-' + snapshot.auctionHouseId
+  return currentSales?.key === key && currentSales.stamp === Math.floor(Date.parse(snapshot.demandAsOf ?? '')/1000)
+    ? currentSales.rows : undefined
+}
 const demand = cachedDemand(async (key) => {
   const bytes = await command<ArrayBuffer>('demand_overview', { key })
-  return JSON.parse(decoder.decode(bytes))
+  const data: unknown = JSON.parse(decoder.decode(bytes))
+  currentSales = hourlySales(data, key, Date.now())
+  return data
 })
 
 let cached: { key: string; expires: number; snapshot: Promise<MarketSnapshot> } | undefined

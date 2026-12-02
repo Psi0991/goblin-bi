@@ -8,6 +8,7 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use tauri::{AppHandle, Manager, State};
+pub mod economy;
 
 const DAY: i64 = 86400;
 const HOUR: i64 = 3600;
@@ -52,8 +53,17 @@ fn open(path: PathBuf) -> Result<Connection> {
         tx.execute("UPDATE observations SET bucket=observed WHERE kind IN ('live','rate') AND bucket<>observed", []).map_err(err)?;
         tx.pragma_update(None, "user_version", 1).map_err(err)?;
         tx.commit().map_err(err)?;
-    } else if version != 1 {
+    } else if version > 2 {
         return Err("This history database requires a newer Goblin BI version.".into());
+    }
+    if version < 2 {
+        let tx = db
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(err)?;
+        tx.execute_batch(include_str!("history/economy.sql"))
+            .map_err(err)?;
+        tx.pragma_update(None, "user_version", 2).map_err(err)?;
+        tx.commit().map_err(err)?;
     }
     db.pragma_update(None, "synchronous", "NORMAL")
         .map_err(err)?;
@@ -139,12 +149,22 @@ pub struct Capture {
     rows: Vec<[i64; 10]>,
     rates: Vec<[i64; 3]>,
     rate_at: Option<i64>,
+    lots: Option<Vec<economy::Lot>>,
+    sales: Option<Vec<[i64; 4]>>,
 }
 fn record(db: &mut Connection, key: &str, capture: Capture, at: i64) -> Result<()> {
     let tx = db
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(err)?;
     let valid_time = |t: i64| t >= at / DAY * DAY - 30 * DAY && t <= at + 300;
+    if let Some(lots) = &capture.lots {
+        for (commodity, stamp) in [(false, capture.auctions), (true, capture.commodities)] {
+            if valid_time(stamp) {
+                economy::record_book(&tx, key, commodity, stamp, lots)?;
+            }
+        }
+        economy::prune(&tx, at)?;
+    }
     if valid_time(capture.auctions) || valid_time(capture.commodities) {
         let new = tx
             .execute(
@@ -189,6 +209,28 @@ fn record(db: &mut Connection, key: &str, capture: Capture, at: i64) -> Result<(
         }
     }
     if let Some(t) = capture.rate_at.filter(|t| valid_time(*t)) {
+        if let Some(sales) = capture.sales {
+            let end = t / HOUR * HOUR;
+            let mut statement = tx
+                .prepare_cached(
+                    "INSERT INTO economy_sales VALUES (?,?,?,?,?)
+                ON CONFLICT(market,item,hour) DO UPDATE SET ask=excluded.ask,units=excluded.units
+                WHERE ask<>excluded.ask OR units<>excluded.units",
+                )
+                .map_err(err)?;
+            for [id, h, ask, units] in sales {
+                if id > 0
+                    && h % HOUR == 0
+                    && (end - 23 * HOUR..=end).contains(&h)
+                    && ask > 0
+                    && units >= 0
+                {
+                    statement
+                        .execute(params![key, id, h, ask, units])
+                        .map_err(err)?;
+                }
+            }
+        }
         for [id, demand, hours] in capture.rates {
             if demand < 0 || !(1..=24).contains(&hours) {
                 continue;
@@ -358,6 +400,15 @@ fn item_history(
     for (&hour, &(stamp, i)) in &buckets {
         if hour < at / DAY * DAY - 30 * DAY {
             continue;
+        }
+        if let (Some(ask), Some(sold)) = (number(&series["ask"][i]), number(&series["sold"][i])) {
+            if ask > 0 {
+                db.execute(
+                    "INSERT OR REPLACE INTO economy_sales VALUES (?,?,?,?,?)",
+                    params![key, id, hour, ask, sold],
+                )
+                .map_err(err)?;
+            }
         }
         let volumes = buckets
             .range(hour - 23 * HOUR..=hour)
@@ -567,7 +618,7 @@ mod tests {
                     let version: i64 = db
                         .pragma_query_value(None, "user_version", |r| r.get(0))
                         .unwrap();
-                    assert_eq!(version, 1);
+                    assert_eq!(version, 2);
                 });
             }
         });
@@ -584,6 +635,8 @@ mod tests {
             rows: vec![[77, t, 10, 10, 10, 12, 20, 20, 13, 4]],
             rates: vec![[77, 0, 21]],
             rate_at: Some(t),
+            lots: None,
+            sales: None,
         }
     }
     #[test]
@@ -629,6 +682,8 @@ mod tests {
     fn validates_market_and_uses_measured_hours_for_backfill() {
         let mut db = Connection::open_in_memory().unwrap();
         db.execute_batch(include_str!("history.sql")).unwrap();
+        db.execute_batch(include_str!("history/economy.sql"))
+            .unwrap();
         let at = 20000 * DAY;
         let doc = json!({"house":{"key":"us-2-114"},"item":{"id":1},
             "series":{"t":[(at-2*HOUR)*1000,at*1000],"ask":[11,15],"listed":[100,99],"median":[12,16],"sold":[null,3]},
