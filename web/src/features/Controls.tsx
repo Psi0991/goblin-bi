@@ -1,3 +1,4 @@
+import { updateLocation, useNavField } from './navigation'
 import { useEffect, useState, type ChangeEvent, type Dispatch, type SetStateAction } from 'react'
 import { Database, Download, FileUp, PackageOpen, Search, Upload } from 'lucide-react'
 import { percentiles, type Settings } from '../engine/economics'
@@ -169,8 +170,8 @@ export function Inventory({ s, set, report, items, addon, sort, onSort }: Common
   sort: InventorySort
   onSort: (sort: InventorySort) => void
 }) {
-  const [query, search] = useState(''),
-    [page, setPage] = useState(0)
+  const [query, search] = useNavField('inventoryQuery', '', 'replace'),
+    [page, setPage] = useNavField('inventoryPage', 0, 'replace')
   const owned = Object.entries(s.inventory).flatMap(([key, holding]) => {
     const id = Number(key)
     const observed = addon?.inventory?.[id]
@@ -290,8 +291,8 @@ export function Inventory({ s, set, report, items, addon, sort, onSort }: Common
         <span>{filtered.length} {filtered.length === 1 ? 'item' : 'items'}</span>
         {pages > 1 && (
           <>
-            <button disabled={!current} onClick={() => setPage(current - 1)}>Previous</button>
-            <button disabled={current + 1 >= pages} onClick={() => setPage(current + 1)}>Next</button>
+            <button disabled={!current} onClick={() => updateLocation({ inventoryPage: current - 1 })}>Previous</button>
+            <button disabled={current + 1 >= pages} onClick={() => updateLocation({ inventoryPage: current + 1 })}>Next</button>
           </>
         )}
       </div>

@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react'
+import { useMemo } from 'react'
+import { useNavField } from './navigation'
 import { Money, Numeric } from '../components/Display'
 import { craftRoutes } from '../engine/craftRoutes'
 import type { Book, Item, Recipe, Settings } from '../engine/economics'
@@ -8,11 +9,11 @@ import { TradeEvidence } from './TradeEvidence'
 
 export type CraftInputs = { recipes: Recipe[]; items: Record<number, Item>; book: Book; s: Settings; snap: MarketSnapshot }
 
-export function CraftChains({ recipes, items, book, s, snap, initial }: CraftInputs & { initial?: Recipe }) {
-  const [search, setSearch] = useState('')
-  const [focus, select] = useState(initial?.id)
-  const [knownOnly, setKnown] = useState(false)
-  const [count, setCount] = useState(1)
+export function CraftChains({ recipes, items, book, s, snap }: CraftInputs) {
+  const [search, setSearch] = useNavField('chainQuery', '', 'replace')
+  const [focus, select] = useNavField<number | undefined>('chainRecipe', undefined)
+  const [knownOnly, setKnown] = useNavField('chainKnown', false, 'replace')
+  const [count, setCount] = useNavField('chainCount', 1, 'replace')
   const eligible = useMemo(() => recipes.filter(r => !knownOnly || s.known.includes(r.id)), [recipes, s.known, knownOnly])
   const choices = useMemo(() => {
     const outputs = new Set(eligible.map(r => r.outputId))
@@ -26,7 +27,7 @@ export function CraftChains({ recipes, items, book, s, snap, initial }: CraftInp
     [recipe, eligible, items, book, s, count])
   const ranked = [...routes].sort((a,b) => Number(!!a.limits.length) - Number(!!b.limits.length) ||
     (b.profit ?? -Infinity) - (a.profit ?? -Infinity))
-  const [selection, choose] = useState('')
+  const [selection, choose] = useNavField('chainSelection', '')
   const key = (r: typeof routes[number]) => recipe?.id + '/' + r.label + '/' + r.steps.map(v => v.recipe.id).join('/')
   const row = ranked.find(r => key(r) === selection) ?? ranked[0]
   return <div className="econ-grid opportunity-scan">

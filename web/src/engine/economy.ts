@@ -28,7 +28,10 @@ export type MarketItem = ReturnType<typeof economyItem> & {
   total: number
   tiers: { price: number; units: number; cumulative: number }[]
 }
+const groupedBooks = new WeakMap<Book, MarketItem[]>()
 export function economyBook(book: Book): MarketItem[] {
+  const cached = groupedBooks.get(book)
+  if (cached) return cached
   const groups: Book = new Map()
   for (const lots of book.values())
     for (const lot of lots) {
@@ -38,7 +41,7 @@ export function economyBook(book: Book): MarketItem[] {
       if (group) group.push(lot)
       else groups.set(id, [lot])
     }
-  return [...groups].map(([id, lots]) => {
+  const items = [...groups].map(([id, lots]) => {
     const tiers: MarketItem['tiers'] = []
     let total = 0
     for (const lot of lots) {
@@ -51,6 +54,8 @@ export function economyBook(book: Book): MarketItem[] {
     }
     return { id, ...economyItem(id), lots, ask: lots[0].unitPrice, total, tiers }
   })
+  groupedBooks.set(book, items)
+  return items
 }
 export function reference(e: Evidence, window: number, now: number) {
   const start = Math.floor(now / DAY) * DAY - window * DAY

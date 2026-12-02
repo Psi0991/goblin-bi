@@ -167,9 +167,17 @@ fn read(db: &Connection, market: &str, at: i64) -> Result<MarketEvidence> {
     }
 
     for (is_proxy,sql) in [(false,"SELECT item,ask,AVG(units),COUNT(*) FROM economy_sales WHERE market=?1 AND hour BETWEEN ?2 AND ?3 GROUP BY item,ask"),
-       (true,"WITH hourly AS (SELECT item,bucket/3600 h,ask,row_number() OVER(PARTITION BY item,bucket/3600 ORDER BY bucket DESC) n FROM observations WHERE market=?1 AND kind='live' AND bucket BETWEEN ?2 AND ?3),
-         rates AS (SELECT item,bucket/3600 h,demand,row_number() OVER(PARTITION BY item,bucket/3600 ORDER BY bucket DESC) n FROM observations WHERE market=?1 AND kind='rate' AND hours>=12 AND bucket BETWEEN ?2 AND ?3)
-         SELECT h.item,h.ask,AVG(r.demand)/24.0,COUNT(*) FROM hourly h JOIN rates r ON r.item=h.item AND r.h=h.h WHERE h.n=1 AND r.n=1 GROUP BY h.item,h.ask")] {
+       // Within each kind the primary key makes MAX(bucket) unique. SQLite takes
+       // ask and demand from that row. Pair the two samples by grouping once more.
+       (true,"WITH latest AS (
+           SELECT item,bucket/3600 h,kind,ask,demand,MAX(bucket) FROM observations
+           WHERE market=?1 AND bucket BETWEEN ?2 AND ?3 AND (kind='live' OR (kind='rate' AND hours>=12))
+           GROUP BY item,bucket/3600,kind
+         ), pairs AS (
+           SELECT item,MAX(CASE WHEN kind='live' THEN ask END) ask,
+                  MAX(CASE WHEN kind='rate' THEN demand END) demand
+           FROM latest GROUP BY item,h HAVING COUNT(*)=2
+         ) SELECT item,ask,AVG(demand)/24.0,COUNT(*) FROM pairs GROUP BY item,ask")] {
         let mut stmt=db.prepare(sql).map_err(err)?;
         let mut rows=stmt.query(params![market,at-30*DAY,at]).map_err(err)?;
         while let Some(r)=rows.next().map_err(err)? {
@@ -205,14 +213,46 @@ fn read(db: &Connection, market: &str, at: i64) -> Result<MarketEvidence> {
     Ok(result)
 }
 
+pub(super) fn invalidate(db: &Connection, market: &str) -> Result<()> {
+    db.execute(
+        "INSERT INTO economy_ranking_cache(market,revision) VALUES (?,1)
+        ON CONFLICT(market) DO UPDATE SET revision=revision+1,bucket=NULL,evidence=NULL",
+        [market],
+    )
+    .map_err(err)?;
+    Ok(())
+}
+
+fn cached_read(db: &mut Connection, market: &str, at: i64) -> Result<String> {
+    // Rolling evidence windows expire even without new observations, including at UTC midnight.
+    let bucket = at / 300;
+    let tx = db.transaction().map_err(err)?;
+    let (revision, cached) = tx.query_row(
+        "SELECT revision,CASE WHEN bucket=?2 THEN evidence END FROM economy_ranking_cache WHERE market=?1",
+        params![market, bucket], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, Option<String>>(1)?))
+    ).optional().map_err(err)?.unwrap_or_default();
+    if let Some(body) = cached {
+        return Ok(body);
+    }
+    let body = serde_json::to_string(&read(&tx, market, at)?).map_err(err)?;
+    tx.commit().map_err(err)?;
+    // A capture or backfill may have committed while this read held its snapshot.
+    db.execute(
+        "INSERT INTO economy_ranking_cache VALUES (?1,?2,?3,?4)
+        ON CONFLICT(market) DO UPDATE SET bucket=excluded.bucket,evidence=excluded.evidence
+        WHERE revision=excluded.revision AND (bucket IS NULL OR bucket<=excluded.bucket)",
+        params![market, revision, bucket, body],
+    )
+    .map_err(err)?;
+    Ok(body)
+}
+
 #[tauri::command]
-pub async fn economy_read(app: AppHandle, house: House) -> Result<MarketEvidence> {
+pub async fn economy_read(app: AppHandle, house: House) -> Result<tauri::ipc::Response> {
     let path = db_path(&app)?;
     let market = house.key()?;
     tauri::async_runtime::spawn_blocking(move || {
-        let mut db = open(path)?;
-        let tx = db.transaction().map_err(err)?;
-        read(&tx, &market, now())
+        cached_read(&mut open(path)?, &market, now()).map(tauri::ipc::Response::new)
     })
     .await
     .map_err(err)?
@@ -223,6 +263,48 @@ mod tests {
     use super::*;
     fn sample(id: &str, item: i64, units: i64) -> Lot {
         (false, id.to_string(), item, 100, units)
+    }
+    #[test]
+    fn cached_rankings_survive_reopen_and_expire_on_capture_or_window_change() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("rankings.db");
+        let mut db = open(path.clone()).unwrap();
+        let at = 20000 * DAY;
+        let empty = cached_read(&mut db, "a", at).unwrap();
+        let mut db = open(path).unwrap();
+        assert_eq!(cached_read(&mut db, "a", at + 1).unwrap(), empty);
+        assert_eq!(db.total_changes(), 0);
+        super::super::record(&mut db, "a", super::super::tests::capture(at + 2), at + 3).unwrap();
+        let current = cached_read(&mut db, "a", at + 3).unwrap();
+        assert_ne!(current, empty);
+        assert_eq!(cached_read(&mut db, "b", at + 3).unwrap(), empty);
+        let writes = db.total_changes();
+        super::super::record(&mut db, "a", super::super::tests::capture(at + 2), at + 4).unwrap();
+        assert_eq!(cached_read(&mut db, "a", at + 4).unwrap(), current);
+        assert_eq!(db.total_changes(), writes);
+        assert_ne!(cached_read(&mut db, "a", at + DAY + 3).unwrap(), current);
+    }
+    #[test]
+    fn hourly_proxy_pairs_the_latest_eligible_price_and_rate_once_per_hour() {
+        let mut db = Connection::open_in_memory().unwrap();
+        db.execute_batch(include_str!("../history.sql")).unwrap();
+        db.execute_batch(include_str!("economy.sql")).unwrap();
+        db.execute_batch(include_str!("ranking.sql")).unwrap();
+        let at = 20000 * DAY;
+        for (stamp, ask, rate, hours) in [
+            (1, 7, 240, 24),
+            (30, 8, 96, 12),
+            (90, 9, 999, 1),
+            (HOUR, 9, 0, 20),
+            (2 * HOUR, 11, 999, 1),
+        ] {
+            let mut capture = super::super::tests::capture(at + stamp);
+            capture.rows[0][2..8].fill(ask);
+            capture.rates = vec![[77, rate, hours]];
+            super::super::record(&mut db, "a", capture, at + stamp + 1).unwrap();
+        }
+        let evidence = read(&db, "a", at + 3 * HOUR).unwrap();
+        assert_eq!(evidence.items[&77].proxy, [(9, 2., 2)]);
     }
     #[test]
     fn arrivals_use_distinct_publications_and_keep_suffixes_and_houses_separate() {

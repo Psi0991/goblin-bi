@@ -3,6 +3,7 @@ import { Search } from 'lucide-react'
 import { IconTile, Money } from '../components/Display'
 import { availableGold, batchMaterials, type Book, type Item, type Recipe, type Settings } from '../engine/economics'
 import { vendorBatches } from '../engine/vendor'
+import { useNavField } from './navigation'
 import { Check } from './Controls'
 
 function craftTime(seconds: number) {
@@ -70,9 +71,9 @@ function VendorDetail({ row, book, items, s }: Pick<Props, 'book' | 'items' | 's
 }
 
 export function VendorScanner({ book, s, items, recipes, reserved, skillLimits }: Props) {
-  const [query, setQuery] = useState('')
-  const [knownOnly, setKnownOnly] = useState(false)
-  const [focus, setFocus] = useState<number>()
+  const [query, setQuery] = useNavField('vendorQuery', '', 'replace')
+  const [knownOnly, setKnownOnly] = useNavField('vendorKnown', false, 'replace')
+  const [focus, setFocus] = useNavField<number | undefined>('vendorRecipe', undefined)
   const known = useMemo(() => new Set(s.known), [s.known])
   const rows = useMemo(() => vendorBatches(recipes.filter(r => skillLimits[r.profession] === undefined ||
     (r.skill !== undefined && r.skill <= skillLimits[r.profession])), items, book, s, reserved),

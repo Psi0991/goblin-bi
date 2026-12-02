@@ -14,6 +14,7 @@ import { RecipePayback } from './RecipePayback'
 import { DisenchantScanner } from './DisenchantScanner'
 import { TradeEvidence } from './TradeEvidence'
 import { withinSkill } from '../engine/craftRoutes'
+import { updateLocation, useNavField } from './navigation'
 
 const sides: Side[] = ['Buy', 'Sell', 'Market resets']
 const productionViews = ['Craft to vendor', 'Craft chains', 'Recipe payback', 'Disenchant'] as const
@@ -31,6 +32,7 @@ type Sort =
   | 'hour'
   | 'owned'
   | 'volume'
+const defaultSort: { key: Sort; desc: boolean } = { key: 'profit', desc: true }
 const money = (n: number | null | undefined) => (n == null ? '—' : amount(n))
 const number = (n: number | null | undefined) =>
   n == null ? '—' : n.toLocaleString(undefined, { maximumFractionDigits: 1 })
@@ -402,7 +404,6 @@ export default function Economy({
   recipes,
   skillLimits,
   characterSkills,
-  initialChain,
   openInTerminal,
   auctionTrades,
   revision,
@@ -417,7 +418,6 @@ export default function Economy({
   recipes: Recipe[]
   skillLimits: Record<string, number>
   characterSkills?: Record<string, number | null>
-  initialChain?: Recipe
   openInTerminal: (recipe: Recipe) => void
   auctionTrades: boolean
   revision: number
@@ -429,18 +429,18 @@ export default function Economy({
   const planKey = ['goblin-bi/economy-plan/v1', region, rulesetId, auctionHouseId, character].join('/')
   const [plan, setPlan] = useState<Commitment[]>(() => readPlan(readLocal(planKey)))
   const [rules, setRules] = useState(loadRules),
-    [view, setView] = useState<EconomyView>(initialChain ? 'Craft chains' : 'Buy')
+    [view, setView] = useNavField<EconomyView>('economyView', 'Buy')
   const side: Side = view === 'Buy' || view === 'Sell' || view === 'Market resets' ? view : 'Buy'
   const activeView = !auctionTrades && view === side ? 'Craft to vendor' : view
   const productionView = activeView !== side
-  const [scope, setScope] = useState<(typeof scopes)[number]>('Ranked'),
-    [query, search] = useState(''),
-    [page, setPage] = useState(0)
-  const [category, setCategory] = useState('All items')
-  const [sort, setSort] = useState<{ key: Sort; desc: boolean }>({ key: 'profit', desc: true })
-  const [focus, setFocus] = useState<number>(),
+  const [scope, setScope] = useNavField<(typeof scopes)[number]>('economyScope', 'Ranked'),
+    [query, search] = useNavField('economyQuery', '', 'replace'),
+    [page, setPage] = useNavField('economyPage', 0, 'replace')
+  const [category, setCategory] = useNavField('economyCategory', 'All items')
+  const [sort, setSort] = useNavField<{ key: Sort; desc: boolean }>('economySort', defaultSort, 'replace')
+  const [focus, setFocus] = useNavField<number | undefined>('economyFocus', undefined),
     [overrides, setOverrides] = useState<Record<number, number | undefined>>({})
-  const [data, setData] = useState<HouseEvidence>(emptyEvidence),
+  const [data, setData] = useState<HouseEvidence | null>(null),
     [pending, setPending] = useState(true),
     [error, setError] = useState('')
   const [enriching, enrich] = useState(false),
@@ -480,7 +480,7 @@ export default function Economy({
         }
       })
       .catch((e) => {
-        if (alive) setError(String(e))
+        if (alive) { setError(String(e)); setData(previous => previous ?? emptyEvidence) }
       })
       .finally(() => {
         if (alive) setPending(false)
@@ -499,7 +499,7 @@ export default function Economy({
   const allItems = useMemo(() => productionView ? [] : economyBook(book), [book, productionView])
   const rows = useMemo(
     () =>
-      allItems
+      !data ? [] : allItems
         .map((item) => scanItem(item, data, snap, s, rules, plan, side, now, transit[item.base] ?? 0))
         .filter((r) =>
           side === 'Buy'
@@ -553,7 +553,7 @@ export default function Economy({
   const suggested = visible.find((r) => r.item.id === focus) ?? visible[0]
   const override = suggested && overrides[suggested.item.id]
   const selected =
-    suggested && side === 'Market resets' && override
+    suggested && data && side === 'Market resets' && override
       ? scanItem(
           suggested.item,
           data,
@@ -600,6 +600,7 @@ export default function Economy({
     )
   }
   function openSide(next: EconomyView) {
+    if (next === activeView) return
     setView(next)
     setPage(0)
     setFocus(undefined)
@@ -642,7 +643,7 @@ export default function Economy({
     {tradeViews}
     {!auctionTrades && <p className="hint">Buy, Sell and Market resets use live auction history in Goblin BI Desktop.</p>}
     {activeView === 'Craft to vendor' && <VendorScanner book={book} s={s} items={items} recipes={recipes} skillLimits={skillLimits} reserved={reserved}/>}
-    {activeView === 'Craft chains' && <CraftChains {...inputs} initial={initialChain}/>}
+    {activeView === 'Craft chains' && <CraftChains {...inputs}/>}
     {activeView === 'Recipe payback' && <RecipePayback {...inputs} recipes={unlockRecipes} share={rules.share} now={now} synced={!!characterSkills} openInTerminal={openInTerminal}/>}
     {activeView === 'Disenchant' && <DisenchantScanner {...inputs}/>}
   </section>
@@ -850,10 +851,10 @@ export default function Economy({
                   number(sorted.length)
                 : '0 items'}
             </span>
-            <button disabled={pageNumber === 0} onClick={() => setPage(pageNumber - 1)}>
+            <button disabled={pageNumber === 0} onClick={() => updateLocation({ economyPage: pageNumber - 1 })}>
               Previous
             </button>
-            <button disabled={pageNumber >= lastPage} onClick={() => setPage(pageNumber + 1)}>
+            <button disabled={pageNumber >= lastPage} onClick={() => updateLocation({ economyPage: pageNumber + 1 })}>
               Next
             </button>
           </div>

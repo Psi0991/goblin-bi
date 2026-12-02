@@ -53,7 +53,7 @@ fn open(path: PathBuf) -> Result<Connection> {
         tx.execute("UPDATE observations SET bucket=observed WHERE kind IN ('live','rate') AND bucket<>observed", []).map_err(err)?;
         tx.pragma_update(None, "user_version", 1).map_err(err)?;
         tx.commit().map_err(err)?;
-    } else if version > 2 {
+    } else if version > 3 {
         return Err("This history database requires a newer Goblin BI version.".into());
     }
     if version < 2 {
@@ -63,6 +63,15 @@ fn open(path: PathBuf) -> Result<Connection> {
         tx.execute_batch(include_str!("history/economy.sql"))
             .map_err(err)?;
         tx.pragma_update(None, "user_version", 2).map_err(err)?;
+        tx.commit().map_err(err)?;
+    }
+    if version < 3 {
+        let tx = db
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(err)?;
+        tx.execute_batch(include_str!("history/ranking.sql"))
+            .map_err(err)?;
+        tx.pragma_update(None, "user_version", 3).map_err(err)?;
         tx.commit().map_err(err)?;
     }
     db.pragma_update(None, "synchronous", "NORMAL")
@@ -153,6 +162,7 @@ pub struct Capture {
     sales: Option<Vec<[i64; 4]>>,
 }
 fn record(db: &mut Connection, key: &str, capture: Capture, at: i64) -> Result<()> {
+    let before = db.total_changes();
     let tx = db
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(err)?;
@@ -251,6 +261,9 @@ fn record(db: &mut Connection, key: &str, capture: Capture, at: i64) -> Result<(
         }
     }
     retain(&tx, at)?;
+    if tx.total_changes() != before {
+        economy::invalidate(&tx, key)?;
+    }
     tx.commit().map_err(err)
 }
 #[tauri::command]
@@ -562,12 +575,16 @@ pub async fn history_backfill(
             .await
             .map_err(|_| "History provider returned unreadable data.")?;
         let tx = db.transaction().map_err(err)?;
+        let before = tx.total_changes();
         if id == 0 {
             bulk(&tx, &key, &house, &doc, now())?
         } else {
             item_history(&tx, &key, &provider_key, id, &doc, now())?
         }
         retain(&tx, now())?;
+        if tx.total_changes() != before {
+            economy::invalidate(&tx, &key)?;
+        }
         tx.commit().map_err(err)
     }
     .await;
@@ -587,6 +604,8 @@ mod tests {
     fn distinct_publications_in_one_hour_remain_separate() {
         let mut db = Connection::open_in_memory().unwrap();
         db.execute_batch(include_str!("history.sql")).unwrap();
+        db.execute_batch(include_str!("history/ranking.sql"))
+            .unwrap();
         let t = 20000 * DAY;
         for stamp in [t + 1, t + 600, t + 600] {
             record(&mut db, "us-2-114", capture(stamp), t + 700).unwrap();
@@ -618,7 +637,7 @@ mod tests {
                     let version: i64 = db
                         .pragma_query_value(None, "user_version", |r| r.get(0))
                         .unwrap();
-                    assert_eq!(version, 2);
+                    assert_eq!(version, 3);
                 });
             }
         });
@@ -628,7 +647,7 @@ mod tests {
             .unwrap();
         assert_eq!(n, 1);
     }
-    fn capture(t: i64) -> Capture {
+    pub(super) fn capture(t: i64) -> Capture {
         Capture {
             auctions: t,
             commodities: t + 1,

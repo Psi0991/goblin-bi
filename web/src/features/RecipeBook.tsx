@@ -1,10 +1,12 @@
-import { useState } from 'react'
+import { useNavField } from './navigation'
 import { ChevronLeft, ChevronRight, Search } from 'lucide-react'
 import { materialName, type CatalogRecipe } from '../data/catalog'
 import { RecipeAuction } from '../components/Display'
 import type { Book } from '../engine/economics'
+import { FavoriteStar, type Favorites } from './RecipeFavorites'
 
-export function RecipeBook({ profession, entries, initialQuery, focusId, known, unknownLabel, book }: {
+export function RecipeBook({ profession, entries, initialQuery, focusId, known, unknownLabel, book, favorites }: {
+  favorites: Favorites
   profession: string
   entries: CatalogRecipe[]
   initialQuery: string
@@ -13,8 +15,8 @@ export function RecipeBook({ profession, entries, initialQuery, focusId, known, 
   unknownLabel: string
   book?: Book
 }) {
-  const [query, setQuery] = useState(initialQuery)
-  const [page, setPage] = useState(0)
+  const [query, setQuery] = useNavField('bookQuery', initialQuery, 'replace')
+  const [page, setPage] = useNavField('bookPage', 0, 'replace')
   const matches = entries.filter(r => r.name.toLowerCase().includes(query.trim().toLowerCase()))
   const size = 12
   const pages = Math.max(1, Math.ceil(matches.length / size))
@@ -24,7 +26,7 @@ export function RecipeBook({ profession, entries, initialQuery, focusId, known, 
         placeholder={'Search ' + profession + ' recipes…'} onChange={e => { setQuery(e.target.value); setPage(0) }} />
     </label>
     <div className="book-entries">
-      {matches.slice(page * size, (page + 1) * size).map(r => <details key={r.id} data-unlearned={!known.has(r.id) || undefined}
+      {matches.slice(page * size, (page + 1) * size).map(r => <div className="book-favorite-row" key={r.id}><details data-unlearned={!known.has(r.id) || undefined}
         open={r.id === focusId || matches.length === 1 ? true : undefined}>
         <summary><span>{r.name}</span><small>{!known.has(r.id) && unknownLabel + ' · '}{r.skill === undefined ? 'Skill unknown' : 'Skill ' + r.skill}</small></summary>
         <div className="book-detail">
@@ -35,7 +37,7 @@ export function RecipeBook({ profession, entries, initialQuery, focusId, known, 
           <RecipeAuction recipe={r} book={book} />
           <small>Spell {r.id}</small>
         </div>
-      </details>)}
+      </details><FavoriteStar recipe={r} favorites={favorites} /></div>)}
       {!matches.length && <p className="hint">No {profession} recipes match this search.</p>}
     </div>
     <div className="pagination"><span>{matches.length} of {entries.length} recipes</span>

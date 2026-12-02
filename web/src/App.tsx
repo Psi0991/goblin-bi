@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowDownUp,
   ArrowUpRight,
@@ -23,12 +23,13 @@ import {
   Search,
   Settings2,
   SlidersHorizontal,
+  Star,
   Timer,
   TrendingUp,
   Wallet,
   X,
 } from 'lucide-react'
-import { harvests, professionBanner, professionIcons, professions, recipeBook, type CatalogRecipe } from './data/catalog'
+import { harvests, professionBanner, professionIcons, professions, recipeBook, recipes as catalogRecipes, type CatalogRecipe } from './data/catalog'
 import { characterItems, characterRecipes, characterSettings, observedCooldowns } from './providers/addon'
 import { useAddonSync } from './features/useAddonSync'
 import { useAddonMarket } from './features/useAddonMarket'
@@ -66,6 +67,8 @@ import {
 import { Inspector } from './features/Inspector'
 import { HarvestTable } from './features/HarvestTable'
 import { RecipeBook } from './features/RecipeBook'
+import { FavoriteRecipes, FavoriteStar, useRecipeFavorites } from './features/RecipeFavorites'
+import { dismissDialog, startNavigation, travel, updateLocation, useNavField, useTravel } from './features/navigation'
 import { ColumnPicker, RecipeColumnHeaders } from './features/ColumnControls'
 import { budgetOptions, columnLayoutVersion, columns, moveColumn, perCraftOptions, readRecipeColumns, type Column } from './features/recipeColumns'
 import { useMarket } from './features/useMarket'
@@ -83,7 +86,23 @@ function loadView() {
 }
 const initial = readSettings(),
   view = loadView()
+const entryParams = new URLSearchParams(location.search)
+const entryRecipe = catalogRecipes.find(r => String(r.id) === entryParams.get('recipe'))
+const initialBudget = view.withinBudget !== false
+startNavigation({
+  screen: 'Terminal', dialog: entryParams.get('setup') === 'blizzard' ? 'Market connection' : '',
+  recipeSearch: entryRecipe?.id ?? '',
+  profession: entryRecipe?.profession ?? (professions.includes(view.profession) ? view.profession : 'Alchemy'),
+  craftTabs: professions.filter(name => name === entryRecipe?.profession || (Array.isArray(view.craftTabs) && view.craftTabs.includes(name))),
+  withinBudget: initialBudget, sort: initialBudget ? 'batch' : 'profit',
+})
 function App() {
+  const favorites = useRecipeFavorites()
+  const { back, forward } = useTravel()
+  const historyButtons = <div className="workspace-history" role="group" aria-label="Navigation history">
+    <button aria-label="Go back" title="Back (Alt+Left)" disabled={!back} onClick={() => travel(-1)}><ChevronLeft size={17}/></button>
+    <button aria-label="Go forward" title="Forward (Alt+Right)" disabled={!forward} onClick={() => travel(1)}><ChevronRight size={17}/></button>
+  </div>
   const market = useMarket(),
     snap = market.snapshot
   const sync = useAddonSync()
@@ -91,7 +110,7 @@ function App() {
     && snap.rulesetId === market.selection.rulesetId && snap.auctionHouseId === market.selection.auctionHouseId ? snap : null
   const addonMarket = useAddonMarket(liveSnapshot, sync.path)
   const historyCapture = useHistoryCapture(liveSnapshot)
-  const [inspectTab, setInspectTab] = useState('Analysis')
+  const [inspectTab, setInspectTab] = useNavField('inspectTab', 'Analysis')
   const [manual, set] = useState<Settings>(() => {
       const saved = initial.settings
       return saved.feeHouseId && saved.feeHouseId !== market.selection.auctionHouseId
@@ -109,31 +128,22 @@ function App() {
   const items = useMemo(() => characterItems(sync.save, sync.clock), [sync.save, sync.clock])
   const incoming = useMemo(() => Object.fromEntries(Object.entries(sync.save?.inventory ?? {}).map(([id,h])=>[id,h.transit ?? 0])),[sync.save])
   const recipes = useMemo(() => characterRecipes(sync.save), [sync.save])
-  const [entryRecipe] = useState(() => {
-    const id = new URLSearchParams(location.search).get('recipe')
-    return id ? recipes.find(r => String(r.id) === id) : undefined
-  })
   const characterSkills = useMemo(() => sync.save ? Object.fromEntries(
     Object.values(sync.save.professions).map(p => [p.name, p.skill ?? null])) : undefined, [sync.save])
-  const [initialChain, setInitialChain] = useState<Recipe>()
   const addonCooldowns = useMemo(() => sync.save ? observedCooldowns(sync.save, sync.clock) : {}, [sync.save, sync.clock])
-  const [dialog, open] = useState(() =>
-      new URLSearchParams(location.search).get('setup') === 'blizzard' ? 'Market connection' : '',
-    ),
-    [screen, navigate] = useState('Terminal'),
-    [recipeSearch, setQuery] = useState<string | number>(entryRecipe?.id ?? '')
+  const [dialog, setDialog] = useNavField('dialog', ''),
+    [screen, navigate] = useNavField('screen', 'Terminal'),
+    [recipeSearch, setQuery] = useNavField<string | number>('recipeSearch', '', 'replace')
+  const open = (title: string) => title ? setDialog(title) : dismissDialog()
   const linkedRecipe = typeof recipeSearch === 'number' ? recipes.find(r => r.id === recipeSearch) : undefined
   const query = typeof recipeSearch === 'string' ? recipeSearch : linkedRecipe?.name ?? ''
-  const [profession, setProfession] = useState<string>(
-    entryRecipe?.profession ?? (professions.includes(view.profession) ? view.profession : 'Alchemy'),
-  )
-  const [craftTabs, setCraftTabs] = useState<string[]>(() =>
-    professions.filter(name => name === entryRecipe?.profession || (Array.isArray(view.craftTabs) && view.craftTabs.includes(name))))
+  const [profession, setProfession] = useNavField('profession', 'Alchemy')
+  const [craftTabs, setCraftTabs] = useNavField<string[]>('craftTabs', [])
   const materials = harvests[profession]
   const showMaterials = !!materials && !craftTabs.includes(profession)
   const materialTab = profession === 'Enchanting' ? 'Disenchanting' : 'Harvests'
   const selectProfessionView = (crafts: boolean, name = profession) => setCraftTabs(old =>
-    [...old.filter(p => p !== name), ...(crafts ? [name] : [])])
+    old.includes(name) === crafts ? old : [...old.filter(p => p !== name), ...(crafts ? [name] : [])])
   const [skillLimits, setSkillLimits] = useState<Record<string, number>>(() =>
     Object.fromEntries(professions.flatMap((name) => {
       const level = view.skillLimits?.[name]
@@ -144,9 +154,11 @@ function App() {
   const outputs = useMemo(() => new Set(recipes.filter(r => skillLimits[r.profession] === undefined ||
     (r.skill !== undefined && r.skill <= skillLimits[r.profession])).map(r => r.outputId)), [recipes, skillLimits])
   const professionBook = useMemo(() => recipeBook.filter(r => r.profession === profession), [profession])
-  const [bookFocus, setBookFocus] = useState<CatalogRecipe>()
+  const [bookId, setBookId] = useNavField<number | undefined>('bookId', undefined)
+  const bookFocus = bookId === undefined ? undefined : professionBook.find(r => r.id === bookId)
   const openBook = (recipe?: CatalogRecipe) => {
-    setBookFocus(recipe)
+    setBookId(recipe?.id)
+    updateLocation({ bookQuery: recipe?.name ?? (showMaterials ? '' : query), bookPage: 0 }, 'replace')
     open('Recipe book')
   }
   const changeSkill = (level: number | null) => {
@@ -162,7 +174,7 @@ function App() {
     () =>
       Object.fromEntries(Object.keys(allFilters).map((k) => [k, view.filter?.[k] === true])) as FilterState,
   )
-  const [withinBudget, setWithinBudget] = useState(view.withinBudget !== false)
+  const [withinBudget, setWithinBudget] = useNavField('withinBudget', initialBudget)
   const [inventorySort, setInventorySort] = useState(() => readInventorySort(view.inventorySort))
   const [layouts, setLayouts] = useState(() => readRecipeColumns(view))
   const layout = withinBudget ? 'budget' : 'perCraft'
@@ -172,10 +184,10 @@ function App() {
   const compactSignals = cols.filter((key) => key === 'demand' || key === 'daysOfSupply' || key === 'curve')
   const reorderColumns = (source: Column, target: Column) =>
     setLayouts((old) => ({ ...old, [layout]: moveColumn(old[layout], source, target) }))
-  const [sort, setSort] = useState<Column>(withinBudget ? 'batch' : 'profit'),
-    [desc, setDesc] = useState(true),
-    [page, setPage] = useState(0),
-    [selectedId, select] = useState<number | null>(null)
+  const [sort, setSort] = useNavField<Column>('sort', 'batch', 'replace'),
+    [desc, setDesc] = useNavField('desc', true, 'replace'),
+    [page, setPage] = useNavField('page', 0, 'replace'),
+    [selectedId, select] = useNavField<number | null>('selectedId', null)
   const [optimized, setOptimized] = useState(false),
     searchRef = useRef<HTMLInputElement>(null),
     inspectRef = useRef<HTMLDivElement>(null)
@@ -224,9 +236,11 @@ function App() {
   const unknownLabel = sync.save && !Object.values(sync.save.professions).some(p => p.name === profession)
     ? 'Not recorded' : 'Not learned'
   const linkedTerminalId = screen === 'Terminal' ? linkedRecipe?.id : undefined
-  const universe = useMemo(() => recipes.filter((r) => r.profession === profession &&
+  const crafting = screen === 'Terminal' && !showMaterials
+  const needsRecipes = crafting || (screen === 'Planner' && optimized)
+  const universe = useMemo(() => !needsRecipes ? [] : recipes.filter((r) => r.profession === profession &&
     (maxSkill === null || (r.skill !== undefined && r.skill <= maxSkill) || r.id === linkedTerminalId)),
-    [recipes, profession, maxSkill, linkedTerminalId])
+    [needsRecipes, recipes, profession, maxSkill, linkedTerminalId])
   const rows = useMemo(
     () =>
       universe.map((r) => {
@@ -252,10 +266,11 @@ function App() {
       return cache.get(r.id)!
     }
   }, [book, s, dailyEstimates, items])
-  const funded = useMemo(() => ranked.filter(({ r }) => getPlan(r).recommended > 0), [ranked, getPlan])
+  const funded = useMemo(() => crafting && withinBudget ? ranked.filter(({ r }) => getPlan(r).recommended > 0) : [],
+    [crafting, withinBudget, ranked, getPlan])
   const bestBatch = useMemo(() => funded.reduce<(typeof rows)[number] | undefined>((best, row) =>
     !best || getPlan(row.r).bestProfit > getPlan(best.r).bestProfit ? row : best, undefined), [funded, getPlan])
-  const viewRows = useMemo(() => ranked.map((row) => {
+  const viewRows = useMemo(() => !crafting ? [] : ranked.map((row) => {
     const crafts = withinBudget ? getPlan(row.r).recommended : 1
     return {
       ...row,
@@ -265,8 +280,8 @@ function App() {
         ? 'Batch profit for ' + crafts + (crafts === 1 ? ' craft' : ' crafts')
         : 'Profit per craft',
     }
-  }), [ranked, withinBudget, getPlan])
-  const metric = (row: (typeof viewRows)[number], key: Column): number | null => {
+  }), [crafting, ranked, withinBudget, getPlan])
+  const metric = useCallback((row: (typeof viewRows)[number], key: Column): number | null => {
     const { sc, r } = row
     if (key === 'profit') return sc.profit
     if (key === 'curve') {
@@ -291,9 +306,9 @@ function App() {
     }
     if (key === 'cash') return batch(r, items, book, s, 1).cash
     return sc[key]
-  }
+  }, [book, items, s, getPlan])
   const search = query.trim().toLowerCase()
-  const filtered = viewRows
+  const filtered = useMemo(() => viewRows
     .filter(
       ({ r, sc, saleUnits }) => linkedRecipe ? r.id === linkedRecipe.id :
         r.name.toLowerCase().includes(search) &&
@@ -309,12 +324,11 @@ function App() {
           (!s.minRoi || (sc.roi !== null && sc.roi * 100 >= s.minRoi))
         )),
     )
-    .sort((a, b) => {
+    .map(row => ({ row, value: metric(row, sort) }))
+    .sort(({ row: a, value: x }, { row: b, value: y }) => {
       if (withinBudget && Boolean(a.saleUnits) !== Boolean(b.saleUnits)) return a.saleUnits ? -1 : 1
-      const x = metric(a, sort),
-        y = metric(b, sort)
       return x === null ? (y === null ? 0 : 1) : y === null ? -1 : desc ? y - x : x - y
-    })
+    }).map(({ row }) => row), [viewRows, linkedRecipe, search, withinBudget, s, filter, knownRecipes, metric, sort, desc])
   const referenceRows = linkedRecipe ? [] : professionBook.filter(r => r.reason && r.name.toLowerCase().includes(search)
     && (maxSkill === null || (r.skill !== undefined && r.skill <= maxSkill))
     && (!filter.known || knownRecipes.has(r.id))
@@ -384,9 +398,10 @@ function App() {
       requestAnimationFrame(() => inspectRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
   }
   const openInTerminal = (recipe: Recipe) => {
+    setDialog('')
+    updateLocation({ recipeSearch: recipe.id })
     setProfession(recipe.profession)
     if (harvests[recipe.profession]) selectProfessionView(true, recipe.profession)
-    setQuery(recipe.id)
     select(recipe.id)
     setPage(0)
     setInspectTab('Analysis')
@@ -422,6 +437,7 @@ function App() {
     <>
       <header className="topbar">
         <div className="top-inner">
+          {historyButtons}
           <button className="brand" onClick={() => navigate('Terminal')}>
             <img src="/mark.svg" alt="" />
             <span>
@@ -440,7 +456,7 @@ function App() {
               <button
                 key={label}
                 className={screen === label ? 'nav-active' : ''}
-                onClick={() => { setInitialChain(undefined); navigate(label) }}
+                onClick={() => navigate(label)}
               >
                 <Icon size={16} />
                 {label}
@@ -448,6 +464,7 @@ function App() {
             ))}
           </nav>
           <div className="head-tools">
+            <button className="favorites-shortcut" title="Favorite recipes" aria-label="Favorite recipes" onClick={() => open('Favorite recipes')}><Star size={15}/><span>Favorites</span></button>
             {sync.desktop && <button onClick={() => open('Addon sync')} title={sync.state}><RefreshCw size={14} /> Addon sync</button>}
             <button className="source-chip" onClick={() => open('Market connection')}>
               <i />
@@ -556,7 +573,7 @@ function App() {
           <Suspense fallback={<p role="status">Opening economy…</p>}><Economy
             key={[snap.region,snap.rulesetId,snap.auctionHouseId,sync.path].join('/')}
             snap={snap} book={book} s={s} items={items} recipes={recipes} skillLimits={skillLimits}
-            initialChain={initialChain} characterSkills={characterSkills}
+            characterSkills={characterSkills}
             openInTerminal={openInTerminal}
             auctionTrades={sync.desktop && !!liveSnapshot} revision={historyCapture.revision} warning={historyCapture.warning}
             character={sync.path ?? 'manual'} transit={incoming}/></Suspense> :
@@ -694,6 +711,7 @@ function App() {
                         >
                           <td>
                             <div className="row-product">
+                              <FavoriteStar recipe={row.r} favorites={favorites} />
                               <Tip
                                 item={items[row.r.outputId]}
                                 recipe={row.r}
@@ -734,7 +752,7 @@ function App() {
                         </tr>
                       ))}
                       {visibleReferences.map(r => <tr key={r.id} data-unlearned={!knownRecipes.has(r.id) || undefined} onClick={() => openBook(r)}>
-                        <td><button className="recipe-select" onClick={e => { e.stopPropagation(); openBook(r) }}>{r.name}</button>
+                        <td><FavoriteStar recipe={r} favorites={favorites} /><button className="recipe-select" onClick={e => { e.stopPropagation(); openBook(r) }}>{r.name}</button>
                           <small className="book-row-meta">{r.skill === undefined ? r.profession : 'Skill ' + r.skill}{!knownRecipes.has(r.id) && ' · ' + unknownLabel}</small></td>
                         <td colSpan={cols.length} className="book-row-reason">{r.reason}</td>
                       </tr>)}
@@ -765,7 +783,7 @@ function App() {
                   <span>
                     {matchCount ? pageStart + 1 : 0}–{Math.min(pageStart + 9, matchCount)} of {matchCount} recipes
                   </span>
-                  <button aria-label="Previous page" disabled={!curPage} onClick={() => setPage(curPage - 1)}>
+                  <button aria-label="Previous page" disabled={!curPage} onClick={() => updateLocation({ page: curPage - 1 })}>
                     <ChevronLeft size={15} />
                   </button>
                   <b>
@@ -774,7 +792,7 @@ function App() {
                   <button
                     aria-label="Next page"
                     disabled={curPage >= pages - 1}
-                    onClick={() => setPage(curPage + 1)}
+                    onClick={() => updateLocation({ page: curPage + 1 })}
                   >
                     <ChevronRight size={15} />
                   </button>
@@ -797,7 +815,7 @@ function App() {
                     key={selected.r.id}
                     r={selected.r}
                     compareChain={selected.r.reagents.some(p => p.itemId !== selected.r.outputId && outputs.has(p.itemId)) ?
-                      () => { setInitialChain(selected.r); navigate('Economy') } : undefined}
+                      () => updateLocation({ screen: 'Economy', economyView: 'Craft chains', chainRecipe: selected.r.id, chainQuery: '', chainKnown: false }) : undefined}
                     curve={selected.curve}
                     sensitivity={selected.sensitivity}
                     sensitivityLabel={selected.sensitivityLabel}
@@ -893,14 +911,7 @@ function App() {
                             <IconTile item={items[x.recipe.outputId]} />
                           </Tip><button
                             className="item-name"
-                            onClick={() => {
-                              changeView(false)
-                              setQuery(x.recipe.name)
-                              select(x.recipe.id)
-                              if (materials) selectProfessionView(true)
-                              setPage(0)
-                              navigate('Terminal')
-                            }}
+                            onClick={() => { changeView(false); openInTerminal(x.recipe) }}
                           >
                             {x.recipe.name}
                             <ArrowUpRight size={12} />
@@ -934,9 +945,19 @@ function App() {
         </footer>
       </main>
       {dialog && (
-        <Modal title={dialog === 'Recipe book' ? profession + ' recipe book' : dialog} close={() => open('')}>
+        <Modal title={dialog === 'Recipe book' ? profession + ' recipe book' : dialog} navigation={historyButtons} close={() => open('')}>
           {dialog === 'Addon sync' && <AddonSync sync={sync} market={addonMarket} live={market.mode === 'blizzard' && !market.imported} />}
-          {dialog === 'Recipe book' && <RecipeBook profession={profession} entries={professionBook} known={knownRecipes}
+          {dialog === 'Favorite recipes' && <FavoriteRecipes entries={recipeBook} favorites={favorites} openRecipe={r => {
+            const craft = recipes.find(recipe => recipe.id === r.id)
+            if (craft) openInTerminal(craft)
+            else {
+              setProfession(r.profession)
+              navigate('Terminal')
+              if (harvests[r.profession]) selectProfessionView(true, r.profession)
+              openBook(r)
+            }
+          }} />}
+          {dialog === 'Recipe book' && <RecipeBook profession={profession} entries={professionBook} known={knownRecipes} favorites={favorites}
             unknownLabel={unknownLabel} book={snap ? book : undefined}
             initialQuery={bookFocus?.name ?? (showMaterials ? '' : query)} focusId={bookFocus?.id} />}
           {notice && (

@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react'
+import { useMemo } from 'react'
+import { useNavField } from './navigation'
 import { Money } from '../components/Display'
 import { Curve } from '../components/Curve'
 import { economyItem } from '../data/economyCatalog'
@@ -12,8 +13,8 @@ const percentileLabels = percentiles.map(p => 'P' + p)
 
 export function RecipePayback({ recipes, items, book, s, snap, share, now, synced, openInTerminal }: CraftInputs &
   {share: number; now: number; synced: boolean; openInTerminal: (recipe: Recipe) => void}) {
-  const [query, search] = useState('')
-  const [focus, select] = useState<number>()
+  const [query, search] = useNavField('paybackQuery', '', 'replace')
+  const [focus, select] = useNavField<number | undefined>('paybackRecipe', undefined)
   const stale = isSnapshotStale({asOf: snap.demandAsOf ?? null}, now * 1000)
   const rows = useMemo(() => recipePaybacks(recipes, items, book, s, stale ? {} : snap.demand ?? {},
     snap.demandHours ?? {}, share), [recipes, items, book, s, snap, stale, share])

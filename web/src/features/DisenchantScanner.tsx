@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react'
+import { useMemo } from 'react'
+import { useNavField } from './navigation'
 import { Money, Numeric, pct } from '../components/Display'
 import observed from '../data/disenchant.json'
 import { disenchantRows } from '../engine/disenchant'
@@ -7,9 +8,9 @@ import type { CraftInputs } from './CraftChains'
 
 const risk = (low: number, high: number) => low === high ? pct(low) : pct(low) + '–' + pct(high)
 export function DisenchantScanner({ items, book, s }: Pick<CraftInputs,'items'|'book'|'s'>) {
-  const [query, search] = useState('')
-  const [count, setCount] = useState(1)
-  const [focus, select] = useState<number>()
+  const [query, search] = useNavField('disenchantQuery', '', 'replace')
+  const [count, setCount] = useNavField('disenchantCount', 1, 'replace')
+  const [focus, select] = useNavField<number | undefined>('disenchantItem', undefined)
   const wallet = availableGold(s)
   const rows = useMemo(() => disenchantRows(book, s.feeBps, wallet, count), [book, s.feeBps, wallet, count])
   const matches = rows.filter(r => (r.name + ' ' + r.band.label).toLowerCase().includes(query.trim().toLowerCase()))

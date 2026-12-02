@@ -175,7 +175,7 @@ export function Tip({ item, recipe, book, children }: {
     </span>
   )
 }
-export function Modal({ title, children, close }: { title: string; children: ReactNode; close: () => void }) {
+export function Modal({ title, navigation, children, close }: { title: string; navigation: ReactNode; children: ReactNode; close: () => void }) {
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => {
     const el = ref.current
@@ -197,6 +197,7 @@ export function Modal({ title, children, close }: { title: string; children: Rea
     >
       <div className="dialog-head">
         <h2>{title}</h2>
+        {navigation}
         <button className="icon-button" onClick={close} aria-label="Close dialog">
           <X size={18} />
         </button>

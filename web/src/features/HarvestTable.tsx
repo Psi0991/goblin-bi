@@ -1,4 +1,5 @@
-import { useMemo, useState, type RefObject } from 'react'
+import { useMemo, type RefObject } from 'react'
+import { useNavField, updateLocation } from './navigation'
 import { ChevronLeft, ChevronRight, Search } from 'lucide-react'
 import type { Harvest } from '../data/catalog'
 import { netRevenue, type Book } from '../engine/economics'
@@ -30,12 +31,12 @@ function sourceLabel(source: Harvest['sources'][number]) {
 
 export function HarvestTable({ profession, entries, book, snapshot, feeBps, demandStale,
   maxSkill, changeSkill, searchRef }: Props) {
-  const [query, setQuery] = useState('')
-  const [category, setCategory] = useState('')
-  const [sort, setSort] = useState<HarvestSort>('price')
-  const [descending, setDescending] = useState(true)
-  const [page, setPage] = useState(0)
-  const [includeUnranked, setIncludeUnranked] = useState(profession === 'Fishing' || profession === 'Skinning')
+  const [query, setQuery] = useNavField(profession + '/query', '', 'replace')
+  const [category, setCategory] = useNavField(profession + '/category', '', 'replace')
+  const [sort, setSort] = useNavField<HarvestSort>(profession + '/sort', 'price', 'replace')
+  const [descending, setDescending] = useNavField(profession + '/descending', true, 'replace')
+  const [page, setPage] = useNavField(profession + '/page', 0, 'replace')
+  const [includeUnranked, setIncludeUnranked] = useNavField(profession + '/unranked', profession === 'Fishing' || profession === 'Skinning', 'replace')
   const hasUnranked = entries.some(row => row.sources.some(s => s.skill === undefined))
   const categories = useMemo(() => [...new Set(entries.map(row => row.category))].sort(), [entries])
   const rows = useMemo(() => harvestRows(entries, book, snapshot?.demand, { maxSkill, includeUnranked, category, query, sort, descending }),
@@ -95,9 +96,9 @@ export function HarvestTable({ profession, entries, book, snapshot, feeBps, dema
     </table></div>
     {!rows.length && <p className="harvest-empty">No materials match these filters.</p>}
     <div className="pagination"><span>{rows.length} {rows.length === 1 ? 'material' : 'materials'}</span>
-      <button aria-label="Previous materials" disabled={!current} onClick={() => setPage(current - 1)}><ChevronLeft size={15} /></button>
+      <button aria-label="Previous materials" disabled={!current} onClick={() => updateLocation({ [profession + '/page']: current - 1 })}><ChevronLeft size={15} /></button>
       <b>{current + 1} / {pages}</b>
-      <button aria-label="Next materials" disabled={current + 1 >= pages} onClick={() => setPage(current + 1)}><ChevronRight size={15} /></button>
+      <button aria-label="Next materials" disabled={current + 1 >= pages} onClick={() => updateLocation({ [profession + '/page']: current + 1 })}><ChevronRight size={15} /></button>
     </div>
   </section>
 }
