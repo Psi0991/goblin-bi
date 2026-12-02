@@ -31,8 +31,10 @@ import {
 import { download } from '../config'
 import { type MarketSnapshot } from '../providers/market'
 import { Check as Toggle, type Setter } from './Controls'
+import { RecipeHistory } from './RecipeHistory'
 
 export function Inspector({
+  tab: requestedTab, selectTab, history,
   items, synced, cooldownSynced,
   r,
   curve,
@@ -48,6 +50,7 @@ export function Inspector({
   withinBudget,
   report,
 }: {
+  tab:string; selectTab:(tab:string)=>void; history?:{revision:number;warning:string}
   items: Record<number, Item>
   synced: boolean
   cooldownSynced: boolean
@@ -65,8 +68,8 @@ export function Inspector({
   withinBudget: boolean
   report: (v: string) => void
 }) {
-  const [tab, select] = useState('Analysis'),
-    [qty, setQty] = useState<number | null>(null),
+  const tab = requestedTab === 'History' && !history ? 'Analysis' : requestedTab
+  const [qty, setQty] = useState<number | null>(null),
     [copied, setCopied] = useState(false)
   const graphOptions = {
     marginalCost: 'Marginal cost',
@@ -130,7 +133,7 @@ export function Inspector({
     </Tip>
   )
   const go = (name: string) => {
-    select(name)
+    selectTab(name)
     setCopied(false)
   }
   return (
@@ -152,7 +155,7 @@ export function Inspector({
         </div>
       </div>
       <div className="tabs">
-        {['Analysis', 'Materials', 'Production'].map((v) => (
+        {['Analysis', 'Materials', 'Production', ...(history?['History']:[])].map((v) => (
           <button
             key={v}
             className={v === tab ? 'selected' : ''}
@@ -163,6 +166,7 @@ export function Inspector({
           </button>
         ))}
       </div>
+      {tab==='History' && history && <RecipeHistory market={snapshot} r={r} items={items} s={s} profit={sc.profit} capture={history}/>}
       {tab === 'Analysis' && (
         <>
           {withinBudget && <div className="inspect-block">

@@ -32,6 +32,8 @@ import { harvests, professionBanner, professionIcons, professions, recipeBook, t
 import { characterItems, characterRecipes, characterSettings, observedCooldowns } from './providers/addon'
 import { useAddonSync } from './features/useAddonSync'
 import { useAddonMarket } from './features/useAddonMarket'
+import { useHistoryCapture } from './features/useHistory'
+import { RecipeHistory } from './features/RecipeHistory'
 import { AddonSync } from './features/AddonSync'
 import {
   availableGold,
@@ -83,8 +85,11 @@ function App() {
   const market = useMarket(),
     snap = market.snapshot
   const sync = useAddonSync()
-  const addonMarket = useAddonMarket(!market.imported && market.mode === 'blizzard' && snap?.region === market.selection.region
-    && snap.rulesetId === market.selection.rulesetId && snap.auctionHouseId === market.selection.auctionHouseId ? snap : null, sync.path)
+  const liveSnapshot = !market.imported && market.mode === 'blizzard' && snap?.region === market.selection.region
+    && snap.rulesetId === market.selection.rulesetId && snap.auctionHouseId === market.selection.auctionHouseId ? snap : null
+  const addonMarket = useAddonMarket(liveSnapshot, sync.path)
+  const historyCapture = useHistoryCapture(liveSnapshot)
+  const [inspectTab, setInspectTab] = useState('Analysis')
   const [manual, set] = useState<Settings>(() => {
       const saved = initial.settings
       return saved.feeHouseId && saved.feeHouseId !== market.selection.auctionHouseId
@@ -750,6 +755,7 @@ function App() {
               <div ref={inspectRef}>
                 {selected && snap ? (
                   <Inspector
+                    tab={inspectTab} selectTab={setInspectTab} history={sync.desktop && liveSnapshot ? historyCapture : undefined}
                     items={items} synced={!!sync.save} cooldownSynced={Object.hasOwn(addonCooldowns, selected.r.cooldownGroup ?? String(selected.r.id))}
                     key={selected.r.id}
                     r={selected.r}
@@ -766,6 +772,9 @@ function App() {
                     withinBudget={withinBudget}
                     report={report}
                   />
+                ) : selected && sync.desktop && market.mode==='blizzard' && market.error ? (
+                  <aside className="inspector panel"><h2>{selected.r.name}</h2><RecipeHistory market={market.selection}
+                    r={selected.r} items={items} s={s} profit={null} capture={historyCapture}/></aside>
                 ) : (
                   <div className="panel empty">
                     <FlaskConical />

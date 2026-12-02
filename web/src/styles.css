@@ -1011,6 +1011,48 @@ main {
   margin: 8px 0 2px;
   overflow: visible;
 }
+.history-panel { display: grid; gap: 12px; min-width: 0; }
+.history-panel .section-head { flex-wrap: wrap; gap: 8px; margin: 0; }
+.history-stats { display: grid; grid-template-columns: 1fr 1fr; border-block: 1px solid var(--line); padding: 12px 0; }
+.history-stats > div { display: grid; gap: 4px; }
+.history-stats small, .history-credit, .history-legend, .history-reading small, .history-select { color: var(--muted); font-size: 12px; }
+.history-stats .money { font-size: 17px; }
+.history-panel p { margin: 0; }
+.history-select { display: flex; align-items: center; gap: 12px; }
+.history-select select { flex: 1; padding: 6px; min-width: 0; }
+.history-legend { display: flex; flex-wrap: wrap; gap: 12px; }
+.financial-legend { display: grid; grid-template-columns: repeat(2, max-content); gap: 5px 16px; }
+.financial-legend small { grid-column: 1 / -1; }
+.history-legend span { display: inline-flex; align-items: center; gap: 5px; }
+.history-panel .metric-sale, .history-panel .metric-demand { color: var(--gold); }
+.history-panel .metric-cost { color: #93b7cf; }
+.history-panel .metric-listed { color: var(--green); }
+.history-panel .metric-profit { color: #70f7a6; }
+.history-panel .metric-loss { color: #ff5260; }
+.history-plot { width: 100%; display: block; background: var(--bg); border-radius: 4px; }
+.history-plot text { fill: var(--muted); font: 10px var(--mono); }
+.history-day { fill: #151b18; }
+.history-day.alternate { fill: #242e27; }
+.history-series path { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; }
+.history-series.metric-listed path { stroke-dasharray: 5 2; }
+.history-series.metric-cost path { stroke-dasharray: 1 3.5; stroke-linecap: round; }
+.history-series:is(.metric-profit, .metric-loss) path { stroke-width: 2.8; }
+.history-series.metric-loss path, .history-series path.metric-loss { stroke-dasharray: 6 3; }
+.history-cursor { width: 100%; accent-color: var(--gold); }
+.history-reading { display: grid; gap: 5px; min-height: 90px; }
+.history-reading strong { font-size: 13px; }
+.history-reading .line-item small { display: block; }
+.history-materials { list-style: none; padding: 0; margin: 4px 0; border-block: 1px solid var(--line); }
+.history-materials li { display: grid; grid-template-columns: 26px minmax(0, 1fr) auto auto; align-items: center; column-gap: 8px; padding: 5px 0; }
+.history-materials li + li { border-top: 1px solid var(--line); }
+.history-materials .item-icon { width: 26px; height: 26px; }
+.history-material-name { font-size: 13px; overflow-wrap: anywhere; }
+.history-material-quantity, .history-unit-price { font: 12px var(--mono); text-align: right; white-space: nowrap; }
+.history-material-quantity { color: var(--muted); }
+.history-unit-price { min-width: 8ch; }
+.history-credit { border-top: 1px solid var(--line); padding-top: 9px; }
+.history-credit a { color: var(--gold); text-decoration: underline; }
+.history-gap { padding: 20px 12px; background: var(--bg); color: var(--muted); }
 .chart text {
   font: 10px var(--mono);
   fill: #a0ab9c;

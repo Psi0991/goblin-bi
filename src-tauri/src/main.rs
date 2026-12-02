@@ -2,6 +2,7 @@
 
 mod addon;
 mod addon_market;
+mod history;
 mod market;
 
 fn main() {
@@ -20,6 +21,7 @@ fn main() {
     }
     tauri::Builder::default()
         .manage(market)
+        .manage(history::Downloads::default())
         .invoke_handler(tauri::generate_handler![
             addon::addon_files,
             addon::addon_read,
@@ -28,6 +30,9 @@ fn main() {
             market::save_credentials,
             market::market_document,
             market::demand_overview,
+            history::history_record,
+            history::history_read,
+            history::history_backfill,
         ])
         .run(tauri::generate_context!())
         .expect("Goblin BI could not start");

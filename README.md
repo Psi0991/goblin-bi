@@ -12,6 +12,8 @@ The desktop app has its own settings and column layouts. To bring over your capi
 
 In **Live Blizzard API** mode, the desktop app refreshes the selected house on launch and every 15 minutes while open. **Addon sync** shows when those prices are ready for WoW. Log in or use `/reload` to load them. The addon uses the newest applicable price for each item. [Desktop auction prices](docs/addon.md#desktop-auction-prices)
 
+Select a craft and open **History** to compare current profit with completed days, inspect reagent costs, and see historical demand and supply. The desktop app keeps market history in SQLite and backfills available US and EU history. [Coverage, sources and calculations](docs/market.md#desktop-market-history)
+
 To build the Windows installer from source, install Node.js 22.12 or newer, pnpm, Rust with the MSVC toolchain, the Visual Studio C++ build tools and WebView2. Then run the following from the repository root. [Tauri Windows prerequisites](https://v2.tauri.app/start/prerequisites/)
 
 ```powershell
