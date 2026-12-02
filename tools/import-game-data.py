@@ -14,7 +14,7 @@ REVISION = "bbf0b653f8c14544e77d261fc2cb8b4606656b69"
 RECIPE_SOURCE = f"https://raw.githubusercontent.com/ExcEssIv3/profit/{REVISION}/export/recipes.json"
 TABLES = ("Item", "ItemSparse", "SkillLine", "SkillLineAbility", "SpellName", "SpellReagents",
           "SpellEffect", "SpellMisc", "SpellCastTimes", "SpellCooldowns", "SpellCategories",
-          "ItemEffect", "ItemXItemEffect", "Spell", "SpellDuration")
+          "ItemEffect", "ItemXItemEffect", "Spell", "SpellDuration", "SpellLevels")
 QUALITIES = ("Poor", "Common", "Uncommon", "Rare", "Epic", "Legendary", "Artifact", "Heirloom")
 PROFESSIONS = {"Alchemy": 171, "Blacksmithing": 164, "Cooking": 185, "Enchanting": 333,
                "Engineering": 202, "First Aid": 129, "Fishing": 356, "Herbalism": 182,
@@ -179,6 +179,7 @@ def generate(cache, build, professions):
     cats = by_id(table("SpellCategories"), "SpellID")
     durations = by_id(table("SpellDuration"))
     spells = by_id(table("Spell"))
+    spell_levels = by_id(table("SpellLevels"), "SpellID")
     effects = defaultdict(list)
     for row in table("SpellEffect"):
         if int(row["DifficultyID"]) == 0:
@@ -288,12 +289,17 @@ def generate(cache, build, professions):
         elif seed and sorted((r["itemId"], r["quantity"]) for r in reagents) != sorted((r["item"], r["count"]) for r in seed["reagents"]):
             reason = "Conflicting reagent records"
         recipe = {"id": spell, "name": name, "profession": profession, "reagents": reagents}
+        learn_level = int(spell_levels.get(spell, {}).get("SpellLevel", 0))
+        if learn_level > 0:
+            recipe["learnLevel"] = learn_level
         if seed and seed["skill"]["learn"] is not None:
             recipe["skill"] = seed["skill"]["learn"]
         if reason:
             recipe["reason"] = reason
             if output and reason in ("Bound or quest output", "Conflicting reagent records", "Incomplete client data"):
                 recipe.update(outputId=output, outputQty=int(count))
+                if output in sparse:
+                    recipe["outputRequiredLevel"] = max(1, int(sparse[output]["RequiredLevel"]))
             catalog_only.append(recipe)
         else:
             for item_id in ids:

@@ -9,11 +9,14 @@ import {
   DAY,
   defaultRules,
   economyBook,
+  ingredientMarketItem,
+  listingPricePercentiles,
   resetAt,
   unknown,
   type Evidence,
 } from '../src/engine/economy'
 import { readPlan, reservedGold, scanItem } from '../src/features/economyScan'
+import { priceDistribution } from '../src/features/priceDistribution'
 import { DEFAULT_MARKET, validateSnapshot, type MarketSnapshot } from '../src/providers/snapshot'
 
 const t = 20000 * DAY
@@ -47,6 +50,53 @@ const lot = (price: number, quantity: number, id: string, commodity = true): Lis
   commodity,
 })
 const item = economyBook(indexListings([lot(50, 12, '1'), lot(110, 90, '2')]))[0]
+test('each listing percentile counts all units through its price, including tied lots and whole stacks', () => {
+  const book = indexListings([
+    lot(300, 1, 'high'), lot(100, 2, 'a'), lot(100, 3, 'b', false), lot(200, 14, 'middle'),
+  ])
+  const market = ingredientMarketItem(book, 2449, 'Earthroot')!
+  const ranks = listingPricePercentiles(market)
+  assert.deepEqual(market.lots.map(row => ranks.get(row.unitPrice)), [0.25, 0.25, 0.95, 1])
+  const single = economyBook(indexListings([lot(7, 12, 'only')]))[0]
+  assert.equal(listingPricePercentiles(single).get(7), 1)
+})
+test('price distribution bars count tied commodity and whole-stack units, with unit-weighted percentiles', () => {
+  const market = economyBook(indexListings([lot(70, 1, 'a'), lot(70, 5, 'b', false), lot(80, 2, 'c')]))[0]
+  const { bands, quantiles } = priceDistribution(market)
+  assert.deepEqual(bands, [{ low: 70, high: 70, units: 6 }, { low: 80, high: 80, units: 2 }])
+  assert.deepEqual(quantiles.map(q => q.price), [70, 70, 70, 70, 80])
+  const single = economyBook(indexListings([lot(100, 4, 'only')]))[0]
+  assert.deepEqual(priceDistribution(single).bands, [{ low: 100, high: 100, units: 4 }])
+})
+test('price bands keep both distant tails and partition the whole book even when P5 and P95 coincide', () => {
+  const lots = Array.from({ length: 15 }, (_, i) => lot(90 + i, i === 10 ? 1000 : 1, String(i)))
+  lots.push(lot(1, 2, 'low'), lot(999999, 3, 'high'))
+  const market = economyBook(indexListings(lots))[0]
+  const { bands, quantiles } = priceDistribution(market)
+  assert.deepEqual(quantiles.map(q => q.price), [100, 100, 100, 100, 100])
+  assert.deepEqual(bands, [
+    { low: 1, high: 99, units: 12 },
+    { low: 100, high: 100, units: 1000 },
+    { low: 101, high: 999999, units: 7 },
+  ])
+  const wide = economyBook(indexListings(Array.from({ length: 25 }, (_, i) => lot(10 + i * 5, 2, String(i)))))[0]
+  const grouped = priceDistribution(wide).bands
+  assert.ok(grouped.length <= 8)
+  for (const band of grouped) {
+    assert.equal(band.units, wide.lots.filter(l => l.unitPrice >= band.low && l.unitPrice <= band.high)
+      .reduce((sum, l) => sum + l.quantity, 0))
+  }
+  assert.equal(grouped.reduce((sum, band) => sum + band.units, 0), wide.total)
+})
+test('exact reagent lookup includes uncatalogued listings and keeps unlisted items and suffixes separate', () => {
+  const base = { ...lot(50, 2, 'plain', false), itemId: 4255 }
+  const book = indexListings([base, { ...base, auctionId: 'modified', modifiedGear: true }, { ...base, auctionId: 'suffix', bonusId: 12718 }])
+  assert.equal(economyBook(book).length, 0)
+  const exact = ingredientMarketItem(book, 4255, 'Green Leather Armor')
+  assert.equal(exact?.ask, 50)
+  assert.equal(exact?.total, 2)
+  assert.equal(ingredientMarketItem(book, 3371, 'Empty Vial'), undefined)
+})
 const e: Evidence = {
   ...unknown,
   days: Array.from({ length: 7 }, (_, i) => [t - (7 - i) * DAY, 100, false]),

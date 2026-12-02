@@ -18,6 +18,8 @@ Open **Addon sync** in the Windows app. A single detected Forever character conn
 
 The addon reads the character’s wallet at login and whenever the balance changes. At reload or logout it saves the last observed balance, including zero. The desktop **Available capital** shows that wallet in gold, silver and copper. Craft recommendations use the balance above your configured reserve.
 
+The addon records your character level at login and level-up. Opening a profession also captures the learning levels its recipe spells report. The Terminal, Recipe book and Recipe payback show warnings beside requirements above your character level or recorded profession skill. **Settings → Character level** supplies the comparison in manual mode.
+
 The addon also records carried stock, observed bank counts, owned auctions, tracked alt holdings from Syndicator, profession skill and learned spell IDs, supported recipe schematics, cooldown observations, unlimited vendor offers and the latest auction search per item. Auction observations retain their capture time, fee, completeness and individual price levels. Confirmed purchases in transit appear in the saved observations and become craftable when collected.
 
 WoW writes SavedVariables on UI reload or logout. After installing the update into a running game, use `/reload` to load it. Open your professions and bank, then click **Sync /reload** or use `/goblinbi sync` for an immediate UI reload and save. The desktop app checks the selected file every two seconds, reads it at startup, and ingests complete changes. A partial write or missing file leaves the last successful snapshot available, including after a desktop restart.

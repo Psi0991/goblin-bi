@@ -39,9 +39,11 @@ import { AddonSync } from './features/AddonSync'
 import {
   availableGold,
   batch,
+  emptyHolding,
   indexListings,
   listedSaleValue,
   marketSupply,
+  owned,
   percentiles,
   production,
   profitSensitivity,
@@ -54,6 +56,7 @@ import { allocate } from './engine/portfolio'
 import { download, parseConfig, readSettings } from './config'
 import { DailyDemand, dateLabel, DaysOfSupply, IconTile, Modal, Money, Numeric, pct, Percentiles, Tip, WalletBalance } from './components/Display'
 import { Curve } from './components/Curve'
+import { RecipeCharacter, RecipeRequirements } from './components/RecipeRequirements'
 import { SalePrices } from './components/SalePrices'
 import {
   Check as Toggle,
@@ -68,13 +71,15 @@ import { Inspector } from './features/Inspector'
 import { HarvestTable } from './features/HarvestTable'
 import { RecipeBook } from './features/RecipeBook'
 import { FavoriteRecipes, FavoriteStar, useRecipeFavorites } from './features/RecipeFavorites'
-import { dismissDialog, startNavigation, travel, updateLocation, useNavField, useTravel } from './features/navigation'
+import { dismissDialog, economyItemLocation, startNavigation, travel, updateLocation, useNavField, useTravel } from './features/navigation'
+import { ProductMarketLink } from './components/EconomyItemLink'
 import { ColumnPicker, RecipeColumnHeaders } from './features/ColumnControls'
 import { budgetOptions, columnLayoutVersion, columns, moveColumn, perCraftOptions, readRecipeColumns, type Column } from './features/recipeColumns'
 import { useMarket } from './features/useMarket'
 import { defaultFeeBps, isSnapshotStale, knownHouses, knownRulesets } from './providers/market'
 
 const Economy = lazy(() => import('./features/Economy'))
+const IngredientMarket = lazy(() => import('./features/IngredientMarket'))
 
 const allFilters: FilterState = { known: false, ready: false, profitable: false, priced: false }
 function loadView() {
@@ -88,6 +93,7 @@ const initial = readSettings(),
   view = loadView()
 const entryParams = new URLSearchParams(location.search)
 const entryRecipe = catalogRecipes.find(r => String(r.id) === entryParams.get('recipe'))
+const entryItem = Number(entryParams.get('item'))
 const initialBudget = view.withinBudget !== false
 startNavigation({
   screen: 'Terminal', dialog: entryParams.get('setup') === 'blizzard' ? 'Market connection' : '',
@@ -95,9 +101,12 @@ startNavigation({
   profession: entryRecipe?.profession ?? (professions.includes(view.profession) ? view.profession : 'Alchemy'),
   craftTabs: professions.filter(name => name === entryRecipe?.profession || (Array.isArray(view.craftTabs) && view.craftTabs.includes(name))),
   withinBudget: initialBudget, sort: initialBudget ? 'batch' : 'profit',
+  ...(Number.isInteger(entryItem) && entryItem > 0 && entryItem <= 0xffffffff ? economyItemLocation(entryItem) : {}),
 })
 function App() {
   const favorites = useRecipeFavorites()
+  const [economyItemId] = useNavField<number | undefined>('economyItem', undefined)
+  const [economyView] = useNavField('economyView', 'Buy')
   const { back, forward } = useTravel()
   const historyButtons = <div className="workspace-history" role="group" aria-label="Navigation history">
     <button aria-label="Go back" title="Back (Alt+Left)" disabled={!back} onClick={() => travel(-1)}><ChevronLeft size={17}/></button>
@@ -121,7 +130,7 @@ function App() {
   const capitalSource = !sync.desktop || sync.path === '' ? 'manual' : sync.save?.capital === undefined ? 'waiting' : 'synced'
   const s = useMemo(() => {
     const settings = sync.save ? characterSettings(manual, sync.save, sync.clock) : manual
-    return capitalSource === 'waiting' ? { ...settings, capital: 0 } : settings
+    return capitalSource === 'waiting' ? { ...settings, capital: 0, characterLevel: sync.save?.characterLevel ?? null } : settings
   }, [manual, sync.save, sync.clock, capitalSource])
   const wallet = capitalSource === 'waiting' ? undefined : s.capital
   const spendable = wallet === undefined ? undefined : availableGold(s)
@@ -130,6 +139,8 @@ function App() {
   const recipes = useMemo(() => characterRecipes(sync.save), [sync.save])
   const characterSkills = useMemo(() => sync.save ? Object.fromEntries(
     Object.values(sync.save.professions).map(p => [p.name, p.skill ?? null])) : undefined, [sync.save])
+  const recipeCharacter = useMemo(() => ({ level: s.characterLevel, skills: characterSkills, learnLevels: sync.save?.learnLevels }),
+    [s.characterLevel, characterSkills, sync.save])
   const addonCooldowns = useMemo(() => sync.save ? observedCooldowns(sync.save, sync.clock) : {}, [sync.save, sync.clock])
   const [dialog, setDialog] = useNavField('dialog', ''),
     [screen, navigate] = useNavField('screen', 'Terminal'),
@@ -434,7 +445,7 @@ function App() {
     return <Money value={val} positive={['profit', 'perMinute', 'perSlot', 'batch', 'batchUnit'].includes(key)} />
   }
   return (
-    <>
+    <RecipeCharacter.Provider value={recipeCharacter}>
       <header className="topbar">
         <div className="top-inner">
           {historyButtons}
@@ -576,7 +587,11 @@ function App() {
             characterSkills={characterSkills}
             openInTerminal={openInTerminal}
             auctionTrades={sync.desktop && !!liveSnapshot} revision={historyCapture.revision} warning={historyCapture.warning}
-            character={sync.path ?? 'manual'} transit={incoming}/></Suspense> :
+            character={sync.path ?? 'manual'} transit={incoming}/></Suspense> : economyItemId && economyView === 'Buy' ?
+          <Suspense fallback={<p role="status">Opening item…</p>}><IngredientMarket id={economyItemId} item={items[economyItemId]}
+            snapshotLoaded={false} owned={owned(s.inventory[economyItemId] ?? emptyHolding, s)}
+            source={sync.desktop && market.mode === 'blizzard' ? { house: market.selection, revision: String(historyCapture.revision) } : undefined}
+            /></Suspense> :
           <section className="panel econ-empty">{market.loading ? 'Loading the auction house…' : 'Load an auction snapshot to scan for profitable batches.'}
             {!market.loading && <button onClick={()=>open('Market connection')}>Market connection</button>}</section>)}
         {screen === 'Terminal' && <div className="segments profession-views" role="group" aria-label="Profession activity">
@@ -736,6 +751,7 @@ function App() {
                                   {row.r.cooldownSeconds ? ' · Cooldown' : ''}
                                   {!row.saleUnits && ' · No planned batch'}
                                 </small>
+                                <RecipeRequirements recipe={row.r} warningsOnly />
                               </div>
                             </div>
                             {compactSignals.length > 0 && (
@@ -753,7 +769,8 @@ function App() {
                       ))}
                       {visibleReferences.map(r => <tr key={r.id} data-unlearned={!knownRecipes.has(r.id) || undefined} onClick={() => openBook(r)}>
                         <td><FavoriteStar recipe={r} favorites={favorites} /><button className="recipe-select" onClick={e => { e.stopPropagation(); openBook(r) }}>{r.name}</button>
-                          <small className="book-row-meta">{r.skill === undefined ? r.profession : 'Skill ' + r.skill}{!knownRecipes.has(r.id) && ' · ' + unknownLabel}</small></td>
+                          <small className="book-row-meta">{r.skill === undefined ? r.profession : 'Skill ' + r.skill}{!knownRecipes.has(r.id) && ' · ' + unknownLabel}</small>
+                          <RecipeRequirements recipe={r} warningsOnly /></td>
                         <td colSpan={cols.length} className="book-row-reason">{r.reason}</td>
                       </tr>)}
                     </tbody>
@@ -830,7 +847,9 @@ function App() {
                     report={report}
                   />
                 ) : selected && sync.desktop && market.mode==='blizzard' && market.error ? (
-                  <aside className="inspector panel"><h2>{selected.r.name}</h2><RecipeHistory market={market.selection}
+                  <aside className="inspector panel"><h2>{selected.r.name}</h2>
+                    <ProductMarketLink outputId={selected.r.outputId} name={items[selected.r.outputId]?.name}/>
+                    <RecipeHistory market={market.selection}
                     r={selected.r} items={items} s={s} profit={null} capture={historyCapture}/></aside>
                 ) : (
                   <div className="panel empty">
@@ -1092,7 +1111,7 @@ function App() {
           </button>
         </div>
       )}
-    </>
+    </RecipeCharacter.Provider>
   )
 }
 export default App

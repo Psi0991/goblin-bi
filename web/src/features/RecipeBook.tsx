@@ -1,7 +1,10 @@
 import { useNavField } from './navigation'
+import { Fragment } from 'react'
+import { EconomyItemLink, ProductMarketLink } from '../components/EconomyItemLink'
 import { ChevronLeft, ChevronRight, Search } from 'lucide-react'
 import { materialName, type CatalogRecipe } from '../data/catalog'
 import { RecipeAuction } from '../components/Display'
+import { RecipeRequirements } from '../components/RecipeRequirements'
 import type { Book } from '../engine/economics'
 import { FavoriteStar, type Favorites } from './RecipeFavorites'
 
@@ -28,11 +31,13 @@ export function RecipeBook({ profession, entries, initialQuery, focusId, known, 
     <div className="book-entries">
       {matches.slice(page * size, (page + 1) * size).map(r => <div className="book-favorite-row" key={r.id}><details data-unlearned={!known.has(r.id) || undefined}
         open={r.id === focusId || matches.length === 1 ? true : undefined}>
-        <summary><span>{r.name}</span><small>{!known.has(r.id) && unknownLabel + ' · '}{r.skill === undefined ? 'Skill unknown' : 'Skill ' + r.skill}</small></summary>
+        <summary><span>{r.name}<RecipeRequirements recipe={r} warningsOnly /></span><small>{!known.has(r.id) && unknownLabel + ' · '}{r.skill === undefined ? 'Skill unknown' : 'Skill ' + r.skill}</small></summary>
         <div className="book-detail">
           {r.reason && <p>{r.reason} · Auction profit unavailable</p>}
-          {r.outputId && <p>Produces {r.outputQty} × {materialName(r.outputId)}</p>}
-          {r.reagents.length > 0 && <p>{r.reason === 'Conflicting reagent records' ? 'Client reagent record' : 'Materials'} · {r.reagents.map(m => m.quantity + ' × ' + materialName(m.itemId)).join(', ')}</p>}
+          {r.outputId && <p>Produces {r.outputQty} × {materialName(r.outputId)} <ProductMarketLink outputId={r.outputId}/></p>}
+          <RecipeRequirements recipe={r} />
+          {r.reagents.length > 0 && <p>{r.reason === 'Conflicting reagent records' ? 'Client reagent record' : 'Materials'} · {r.reagents.map((m, i) =>
+            <Fragment key={m.itemId}>{i > 0 && ', '}{m.quantity} × <EconomyItemLink id={m.itemId}/></Fragment>)}</p>}
           {r.acquisition && <p>Learn from {r.acquisition}</p>}
           <RecipeAuction recipe={r} book={book} />
           <small>Spell {r.id}</small>

@@ -9,6 +9,10 @@ export function parseConfig(raw: unknown): Settings {
   if (!Object.keys(raw).some((key) => Object.hasOwn(defaults, key)))
     throw Error('No Goblin BI planning settings found in this file.')
   const value = structuredClone(defaults)
+  if (raw.characterLevel != null) {
+    if (!number(raw.characterLevel) || raw.characterLevel < 1) throw Error('Invalid character level')
+    value.characterLevel = raw.characterLevel
+  }
   if (raw.feeHouseId !== undefined) {
     if (!number(raw.feeHouseId) || !raw.feeHouseId) throw Error('Invalid fee auction house')
     value.feeHouseId = raw.feeHouseId

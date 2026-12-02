@@ -3,7 +3,9 @@ import type { Item, Recipe, Settings } from '../engine/economics'
 import type { MarketSelection } from '../providers/snapshot'
 import { amount, IconTile, Money, Tip } from '../components/Display'
 import { historyDays, historyLine } from './historyChart'
-import { day, hour, recipeHistory, type HistoryPoint, type HistoryRange } from './historyData'
+import { day, hour, recipeHistory, type HistoryPoint, type HistoryRange, type HistoryResolution } from './historyData'
+import { EconomyItemLink } from '../components/EconomyItemLink'
+import { useNavField } from './navigation'
 import { useRecipeHistory } from './useHistory'
 
 const modes = ['Sale, cost & profit', 'Demand & supply'] as const
@@ -34,6 +36,24 @@ const localTime = new Intl.DateTimeFormat(undefined, {
 })
 const localTick = new Intl.DateTimeFormat(undefined, { ...dateParts, hour: 'numeric' })
 const weekday = new Intl.DateTimeFormat(undefined, { weekday: 'short' })
+
+function HistoryMaterials({ inputs, items, prices, daily }: {
+  inputs: HistoryPoint['inputs']; items: Record<number, Item>; prices: boolean; daily: boolean
+}) {
+  return <ul className="history-materials" aria-label="Materials per craft">
+    {inputs.map(({ id, unit, quantity, source }) => {
+      const item = items[id]
+      return <li key={id}>
+        {item ? <Tip item={item}><IconTile item={item}/></Tip> : <IconTile/>}
+        <EconomyItemLink className="history-material-name" id={id} name={item?.name}/>
+        <span className="history-material-quantity" aria-label={'Quantity ' + quantity}>×{quantity}</span>
+        {prices && <span className="history-unit-price" title={source}>
+          {unit === null ? '—' : format(unit, false) + (daily ? ' median each' : ' each')}
+        </span>}
+      </li>
+    })}
+  </ul>
+}
 
 function HistoryChart({
   points,
@@ -73,7 +93,10 @@ function HistoryChart({
   const { x, y, last } = chart
   const i = cursor === null ? last : Math.min(cursor, points.length - 1),
     current = points[i]
-  if (last < 0) return <p className="history-gap">No measurements for this view in the selected period.</p>
+  if (last < 0) return <>
+    <p className="history-gap">No measurements for this view in the selected period.</p>
+    <HistoryMaterials inputs={points[points.length - 1].inputs} items={items} prices={false} daily={daily}/>
+  </>
   const timestamp = daily
     ? utcDate.format(current.t * 1000) + ' UTC'
     : localTime.format((current.observed ?? current.t) * 1000)
@@ -139,7 +162,7 @@ function HistoryChart({
           </g>
         ))}
         {current && <line className="selected-line" x1={x(i)} x2={x(i)} y1={top} y2={bottom} />}
-        {!daily && points.length > 24 ? chart.days.filter((band) => band.width >= 28).map((band) => (
+        {!daily && points.length > 24 && points.length <= 168 ? chart.days.filter((band) => band.width >= 28).map((band) => (
           <text key={band.start} x={band.x + band.width / 2} y="173" textAnchor="middle">
             {weekday.format(band.start * 1000)}
           </text>
@@ -176,31 +199,7 @@ function HistoryChart({
             Auction fee {format(current.sale.value! - current.cost.value! - current.profit.value, false)}
           </small>
         )}
-        {!units && !daily && current.inputs.length > 0 && (
-          <ul className="history-materials" aria-label="Materials per craft">
-            {current.inputs.map(({ id, unit, quantity, source }) => {
-              const item = items[id]
-              return (
-                <li key={id}>
-                  {item ? (
-                    <Tip item={item}>
-                      <IconTile item={item} />
-                    </Tip>
-                  ) : (
-                    <IconTile />
-                  )}
-                  <span className="history-material-name">{item?.name ?? 'Item ' + id}</span>
-                  <span className="history-material-quantity" aria-label={'Quantity ' + quantity}>
-                    ×{quantity}
-                  </span>
-                  <span className="history-unit-price" title={source}>
-                    {unit === null ? '—' : format(unit, false) + ' each'}
-                  </span>
-                </li>
-              )
-            })}
-          </ul>
-        )}
+        <HistoryMaterials inputs={current.inputs} items={items} prices={!units} daily={daily}/>
         {units && current.demand.value !== null && (
           <small>
             {current.hours === null
@@ -234,12 +233,13 @@ export function RecipeHistory({
   profit: number | null
   capture: { revision: number; warning: string }
 }) {
-  const [range, setRange] = useState<HistoryRange>(7),
-    [mode, setMode] = useState<Mode>(modes[0])
+  const [range, setRange] = useNavField<HistoryRange>('recipeHistoryRange', 7, 'replace'),
+    [mode, setMode] = useNavField<Mode>('recipeHistoryMode', modes[0], 'replace'),
+    [resolution, setResolution] = useNavField<HistoryResolution>('recipeHistoryResolution', 'auto', 'replace')
   const data = useRecipeHistory(market, [r.outputId, ...r.reagents.map((m) => m.itemId)], capture.revision)
   const history = useMemo(
-    () => recipeHistory(data.records, r, items, s, range, Math.floor(Date.now() / 1000)),
-    [data.records, r, items, s, range],
+    () => recipeHistory(data.records, r, items, s, range, Math.floor(Date.now() / 1000), resolution),
+    [data.records, r, items, s, range, resolution],
   )
   const missed = range - history.observedDays
   return (
@@ -290,8 +290,13 @@ export function RecipeHistory({
           ))}
         </select>
       </label>
+      <label className="history-select">Resolution
+        <select aria-label="Recipe history resolution" value={resolution} onChange={e => setResolution(e.target.value as HistoryResolution)}>
+          <option value="auto">Automatic</option><option value="hourly">Hourly</option><option value="daily">Daily</option>
+        </select>
+      </label>
       <HistoryChart
-        key={range + '/' + mode}
+        key={range + '/' + mode + '/' + resolution}
         points={history.points}
         daily={history.daily}
         mode={mode}
@@ -301,6 +306,7 @@ export function RecipeHistory({
         {' '}
         {history.daily ? 'Daily summaries · UTC dates. ' : 'Hourly observations · local time. '}Typical profit
         gives each completed UTC day equal weight. Current fee, vendor prices and sale settings apply.
+        {!history.daily && range > 30 && ' Hourly detail is retained for 30 days.'}
       </small>
       {data.loading && <small role="status">Loading market history…</small>}
       {(data.error || capture.warning) && <small role="status">{data.error || capture.warning}</small>}

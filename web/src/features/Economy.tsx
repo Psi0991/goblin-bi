@@ -2,8 +2,11 @@ import { useEffect, useMemo, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { Search, SlidersHorizontal, ShoppingBasket, Wallet, Layers3, Coins } from 'lucide-react'
 import { amount, IconTile, WalletBalance } from '../components/Display'
-import { availableGold, netRevenue, type Book, type Item, type Recipe, type Settings } from '../engine/economics'
-import { defaultRules, economyBook, emptyEvidence, type HouseEvidence, type Rules } from '../engine/economy'
+import { availableGold, emptyHolding, owned, netRevenue, type Book, type Item, type Recipe, type Settings } from '../engine/economics'
+import { defaultRules, economyBook, ingredientMarketItem, emptyEvidence, type HouseEvidence, type Rules } from '../engine/economy'
+import { materialName } from '../data/catalog'
+import IngredientMarket from './IngredientMarket'
+import type { PriceHistorySource } from './ItemPriceHistory'
 import { economyItem } from '../data/economyCatalog'
 import { isSnapshotStale, type MarketSnapshot } from '../providers/snapshot'
 import { readPlan, reservedGold, scanItem, type Commitment, type ScanRow, type Side } from './economyScan'
@@ -185,6 +188,8 @@ function TradeDetail({
   canAdd,
   hourly,
   loading,
+  historySource,
+  ingredient,
 }: {
   snap: MarketSnapshot
   row: ScanRow
@@ -197,6 +202,8 @@ function TradeDetail({
   canAdd: boolean
   hourly: () => void
   loading: boolean
+  historySource: PriceHistorySource
+  ingredient: boolean
 }) {
   const { item, buy, reset, ref, e } = row
   const target =
@@ -211,7 +218,7 @@ function TradeDetail({
     <aside className="panel econ-detail" aria-label="Trade details">
       <div className="econ-detail-head">
         <small>{item.quality ?? 'Auction house'}</small>
-        <h2>{item.name}</h2>
+        <h2>{ingredient ? 'Buy analysis' : item.name}</h2>
         <span>
           Lowest ask <b>{money(item.ask)}</b> · {number(item.total)} listed
         </span>
@@ -367,7 +374,7 @@ function TradeDetail({
           {row.existing ? 'In shopping plan' : 'Add to shopping plan'}
         </button>
       )}
-      <EconomyCharts row={row} now={now} target={target} quantity={quantity} />
+      <EconomyCharts row={row} now={now} target={target} quantity={quantity} source={historySource}/>
       <TradeEvidence snap={snap} id={item.id} target={target}/>
       <Facts
         rows={[
@@ -431,9 +438,14 @@ export default function Economy({
   const [rules, setRules] = useState(loadRules),
     [view, setView] = useNavField<EconomyView>('economyView', 'Buy')
   const side: Side = view === 'Buy' || view === 'Sell' || view === 'Market resets' ? view : 'Buy'
-  const activeView = !auctionTrades && view === side ? 'Craft to vendor' : view
+  const [itemId, setItemId] = useNavField<number | undefined>('economyItem', undefined)
+  const ingredientId = view === 'Buy' ? itemId : undefined
+  const ingredient = useMemo(() => ingredientId ? ingredientMarketItem(book, ingredientId,
+    items[ingredientId]?.name ?? materialName(ingredientId)) : undefined, [book, items, ingredientId])
+  const activeView = !auctionTrades && !ingredientId && view === side ? 'Craft to vendor' : view
   const productionView = activeView !== side
-  const [scope, setScope] = useNavField<(typeof scopes)[number]>('economyScope', 'Ranked'),
+  const needsHouseEvidence = auctionTrades && !productionView && (!ingredientId || !!ingredient)
+  const [scope, setScope] = useNavField<(typeof scopes)[number]>('economyScope', side === 'Market resets' ? 'Ranked' : 'All'),
     [query, search] = useNavField('economyQuery', '', 'replace'),
     [page, setPage] = useNavField('economyPage', 0, 'replace')
   const [category, setCategory] = useNavField('economyCategory', 'All items')
@@ -469,7 +481,7 @@ export default function Economy({
     storeLocal('goblin-bi/economy-rules', rules)
   }, [rules])
   useEffect(() => {
-    if (productionView) return
+    if (!needsHouseEvidence) return
     let alive = true
     setPending(true)
     void invoke<HouseEvidence>('economy_read', { house: { region, rulesetId, auctionHouseId } })
@@ -488,7 +500,7 @@ export default function Economy({
     return () => {
       alive = false
     }
-  }, [productionView, region, rulesetId, auctionHouseId, revision, generation])
+  }, [needsHouseEvidence, region, rulesetId, auctionHouseId, revision, generation])
   const [now, setNow] = useState(() => Math.floor(Date.now() / 1000))
   useEffect(() => {
     const tick = () => setNow(Math.floor(Date.now() / 1000))
@@ -496,18 +508,12 @@ export default function Economy({
     const timer = setInterval(tick, 60000)
     return () => clearInterval(timer)
   }, [snap])
-  const allItems = useMemo(() => productionView ? [] : economyBook(book), [book, productionView])
+  const allItems = useMemo(() => productionView ? [] : ingredientId ? (ingredient ? [ingredient] : []) : economyBook(book),
+    [book, productionView, ingredientId, ingredient])
   const rows = useMemo(
     () =>
-      !data ? [] : allItems
-        .map((item) => scanItem(item, data, snap, s, rules, plan, side, now, transit[item.base] ?? 0))
-        .filter((r) =>
-          side === 'Buy'
-            ? r.delta === null || r.delta < 0
-            : side === 'Sell'
-              ? r.delta === null || r.delta > 0
-              : true,
-        ),
+      !data ? [] : allItems.map(item =>
+        scanItem(item, data, snap, s, rules, plan, side, now, transit[item.base] ?? 0)),
     [allItems, data, snap, s, rules, plan, side, now, transit],
   )
   const matches = useMemo(
@@ -550,7 +556,7 @@ export default function Economy({
   const lastPage = Math.max(0, Math.ceil(sorted.length / 25) - 1),
     pageNumber = Math.min(page, lastPage)
   const visible = sorted.slice(pageNumber * 25, pageNumber * 25 + 25)
-  const suggested = visible.find((r) => r.item.id === focus) ?? visible[0]
+  const suggested = ingredientId ? rows[0] : visible.find((r) => r.item.id === focus) ?? visible[0]
   const override = suggested && overrides[suggested.item.id]
   const selected =
     suggested && data && side === 'Market resets' && override
@@ -600,7 +606,8 @@ export default function Economy({
     )
   }
   function openSide(next: EconomyView) {
-    if (next === activeView) return
+    if (next === activeView && !ingredientId) return
+    setItemId(undefined)
     setView(next)
     setPage(0)
     setFocus(undefined)
@@ -628,7 +635,7 @@ export default function Economy({
   const tradeViews = <div className="segments econ-views" role="group" aria-label="Trade views">
     {[...sides, ...productionViews].map(name => {
       const active = activeView === name
-      return <button key={name} disabled={!auctionTrades && sides.includes(name as Side)} aria-pressed={active}
+      return <button key={name} disabled={!auctionTrades && sides.includes(name as Side) && !(ingredientId && name === 'Buy')} aria-pressed={active}
         className={active ? 'active' : ''} onClick={() => openSide(name)}>{name}</button>
     })}
   </div>
@@ -639,6 +646,39 @@ export default function Economy({
   const reserved = snap.source === 'fixture' ? 0 : held
   const researchSettings = useMemo(() => ({ ...s, capital: Math.max(0, s.capital - reserved) }), [s, reserved])
   const inputs = { recipes: limitedRecipes, items, book, s: researchSettings, snap }
+  const historySource = { house: { region, rulesetId, auctionHouseId }, revision: revision + '/' + generation }
+  const tradeDetail = auctionTrades && selected ? (
+    <TradeDetail
+      snap={snap} historySource={historySource} ingredient={!!ingredientId}
+      row={selected}
+      side={side}
+      rules={rules}
+      now={now}
+      override={overrides[selected.item.id]}
+      setTarget={(value) => setOverrides((old) => ({ ...old, [selected.item.id]: value }))}
+      add={add}
+      canAdd={canAdd}
+      loading={enriching}
+      hourly={() => {
+        enrich(true)
+        void invoke('history_backfill', {
+          house: { region, rulesetId, auctionHouseId },
+          item: selected.item.base,
+        })
+          .then(() => reload((n) => n + 1))
+          .catch((e) => setError(String(e)))
+          .finally(() => enrich(false))
+      }}
+    />
+  ) : null
+  if (ingredientId) return <section className="economy" aria-label="Player economy">
+    {tradeViews}
+    <IngredientMarket id={ingredientId} item={items[ingredientId]} listing={ingredient} snapshotLoaded
+      owned={owned(s.inventory[ingredientId] ?? emptyHolding, s)} source={auctionTrades ? historySource : undefined}>
+      {tradeDetail}
+    </IngredientMarket>
+    {auctionTrades && (error || warning) && <p className="econ-warning" role="status">{error || warning}</p>}
+  </section>
   if (productionView) return <section className="economy" aria-label="Player economy">
     {tradeViews}
     {!auctionTrades && <p className="hint">Buy, Sell and Market resets use live auction history in Goblin BI Desktop.</p>}
@@ -859,30 +899,7 @@ export default function Economy({
             </button>
           </div>
         </section>
-        {selected && (
-          <TradeDetail
-            snap={snap}
-            row={selected}
-            side={side}
-            rules={rules}
-            now={now}
-            override={overrides[selected.item.id]}
-            setTarget={(value) => setOverrides((old) => ({ ...old, [selected.item.id]: value }))}
-            add={add}
-            canAdd={canAdd}
-            loading={enriching}
-            hourly={() => {
-              enrich(true)
-              void invoke('history_backfill', {
-                house: { region, rulesetId, auctionHouseId },
-                item: selected.item.base,
-              })
-                .then(() => reload((n) => n + 1))
-                .catch((e) => setError(String(e)))
-                .finally(() => enrich(false))
-            }}
-          />
-        )}
+        {tradeDetail}
       </div>
       <footer className="history-credit">
         Blizzard auction listings

@@ -24,7 +24,7 @@ export function useHistoryCapture(snapshot: MarketSnapshot | null) {
         invoke('history_record', {
           house,
           capture: {
-            ...captureMarket(live),
+            ...captureMarket(live, previous?.books !== books),
             sales,
             lots:
               previous?.books === books

@@ -34,6 +34,7 @@ fn main() {
             history::history_read,
             history::history_backfill,
             history::economy::economy_read,
+            history::economy::economy_item_prices,
         ])
         .run(tauri::generate_context!())
         .expect("Goblin BI could not start");

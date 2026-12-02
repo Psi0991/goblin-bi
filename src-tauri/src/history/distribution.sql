@@ -1,0 +1,8 @@
+CREATE TABLE IF NOT EXISTS price_distributions (
+  market TEXT NOT NULL, item INTEGER NOT NULL, stamp INTEGER NOT NULL, companion_stamp INTEGER NOT NULL,
+  ask INTEGER NOT NULL, p5 INTEGER NOT NULL, p25 INTEGER NOT NULL, p50 INTEGER NOT NULL,
+  p75 INTEGER NOT NULL, p95 INTEGER NOT NULL, listed INTEGER NOT NULL, at_ask INTEGER NOT NULL,
+  bands TEXT NOT NULL,
+  PRIMARY KEY (market,item,stamp)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS price_distributions_age ON price_distributions(stamp);

@@ -34,6 +34,8 @@ Forever additions include Heavy Thorium Ore, Pyrite, Marefoil, seed tiers, Prist
 
 Disenchanting sources describe gear quality and **item level**. Enchanting skill 1 unlocks disenchanting. Material type and quantity vary with the item and loot roll. Rare gear can yield a Nexus Crystal at higher item levels. Each row values a unit of the material recovered. Valuing a piece of gear for disenchanting would also require its acquisition cost and outcome probabilities. [Forever disenchant brackets](https://wago.tools/db2/ItemDisenchantLoot?build=1.60.1.71139) · [Disenchanting outcomes](https://www.wow-professions.com/forever/disenchanting-guide)
 
+Recipe details show the profession skill to learn a recipe, the character learning level listed for its spell, and the level needed to use its output. An opened profession can supply a more specific spell level for the selected character. An unlisted spell level leaves the character requirement unknown. Profession-rank training and quest prerequisites can impose additional limits. [Forever spell levels](https://wago.tools/db2/SpellLevels?build=1.60.1.71139) · [Forever spell API](https://github.com/Gethe/wow-ui-source/blob/forever/Interface/AddOns/Blizzard_APIDocumentationGenerated/SpellDocumentation.lua)
+
 ## Rebuild
 
 From the repository root, use Python 3.10 or newer. Python’s standard library supplies the importer’s dependencies.
@@ -43,7 +45,7 @@ python tools/import-game-data.py --fetch
 python tools/import-game-data.py
 ```
 
-The first command downloads the exact source tables and pinned reference to `tools/.catalog-cache/`. The second rebuilds all 12 professions offline from those inputs. Both write `web/src/data/game.json`. Each build verifies the input hashes recorded in `inputs.json`. The shipped fingerprints also appear in `tools/catalog-inputs.json`. The script prints modeled and reference-only counts and the output digest. The shipped catalogue's digest is `2b34f0bc0e4081e295bf589f0a13e4173350b24b9cb5b9c33355341ccca36ab9`. Use `--output` and repeatable `--profession` arguments to build a separate subset.
+The first command downloads the exact source tables and pinned reference to `tools/.catalog-cache/`. The second rebuilds all 12 professions offline from those inputs. Both write `web/src/data/game.json`. Each build verifies the input hashes recorded in `inputs.json`. The shipped fingerprints also appear in `tools/catalog-inputs.json`. The script prints modeled and reference-only counts and the output digest. The shipped catalogue's digest is `9e62b795b78f6cdf6e47ed521f5fb92d57a7a2530a5600a5302d81bc9cad1651`. Use `--output` and repeatable `--profession` arguments to build a separate subset.
 
 ## Workbench banners
 

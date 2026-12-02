@@ -23,6 +23,7 @@ export type MarketSupply = ReturnType<typeof marketSupply>
 export type Holdings = { bags: number; bank: number; alts: number; auctions: number }
 export const emptyHolding: Holdings = { bags: 0, bank: 0, alts: 0, auctions: 0 }
 export type Settings = {
+  characterLevel: number | null
   capital: number
   reserve: number
   feeBps: number
@@ -47,6 +48,7 @@ export type Settings = {
   cooldowns: Record<string, number>
 }
 export const defaults: Settings = {
+  characterLevel: null,
   capital: 5000000,
   reserve: 0,
   feeBps: 500,

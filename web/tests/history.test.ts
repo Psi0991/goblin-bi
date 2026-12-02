@@ -1,9 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { historyDays, historyLine } from '../src/features/historyChart'
+import { historyDays, historyLine, itemPricePath } from '../src/features/historyChart'
 import { captureMarket, day, hour, recipeHistory, type Observation } from '../src/features/historyData'
 import { defaults, indexListings, scenario, type Item, type Recipe } from '../src/engine/economics'
 import { DEFAULT_MARKET, type MarketSnapshot } from '../src/providers/snapshot'
+import { distributionIndex, historicalSplit, priceUnderCursor, type DistributionReading } from '../src/features/distributionHistory'
 
 const r: Recipe = {
   id: 123,
@@ -17,6 +18,85 @@ const items: Record<number, Item> = Object.fromEntries(
   [1, 2].map((id) => [id, { id, name: String(id), icon: '' }]),
 )
 const today = 20000 * day
+test('full captures retain quantities at each price, the book time and the exact item or suffix', () => {
+  const lot = (itemId: number, price: number, quantity: number, commodity: boolean, bonusId?: number) => ({
+    itemId, unitPrice: price, quantity, commodity, buyout: price * quantity, auctionId: String(price), bonusId,
+  })
+  const iso = (t: number) => new Date(t * 1000).toISOString()
+  const snap: MarketSnapshot = {
+    version: 1, source: 'blizzard', ...DEFAULT_MARKET, asOf: iso(today + 90),
+    listingTimes: { auctions: iso(today + 5), commodities: iso(today + 90) },
+    listings: [
+      lot(3355, 10, 4, false), lot(3355, 10, 2, true), lot(3355, 20, 3, true),
+      lot(15369, 1200, 1, false, 12718), lot(15369, 1500, 1, false, 12719),
+      lot(4255, 40, 1, false), { ...lot(4255, 2, 99, false), modifiedGear: true },
+    ],
+  }
+  const captures = captureMarket(snap, true).distributions!
+  const get = (id: number) => captures.find(row => row[0] === id)
+  assert.equal(captures.length, 4)
+  assert.deepEqual(get(3355), [3355, today + 90, 6, [10, 10, 10, 20, 20], [[10, 10, 6], [20, 20, 3]]])
+  assert.deepEqual(get(-(15369 * 1_000_000 + 12718))?.slice(1), [today + 5, 1, Array(5).fill(1200), [[1200, 1200, 1]]])
+  assert.deepEqual(get(4255)?.at(-1), [[40, 40, 1]])
+  assert.equal(captureMarket(snap).distributions, undefined)
+  assert.ok(!captureMarket({ ...snap, listingTimes: { auctions: iso(today + 5), commodities: null } }, true)
+    .distributions!.some(row => row[0] === 3355))
+})
+
+test('hourly inspection matches the plotted observation and daily inspection uses the latest full snapshot', () => {
+  const row = (kind: DistributionReading['kind'], bucket: number): DistributionReading => ({
+    kind, bucket, observed: bucket, ask: 12, quantiles: [null, null, 14, null, null], listed: 13, at_ask: null, bands: null,
+  })
+  const first = row('capture', today + 100), last = row('capture', today + hour + 67)
+  const partial = row('hour', today + 2 * hour), daily = row('bulk', today - day)
+  const rows = [last, first, row('live', first.bucket), partial, daily]
+  const hours = distributionIndex(rows, true), days = distributionIndex(rows, false)
+  assert.equal(hours.get(first.bucket), first)
+  assert.equal(hours.get(partial.bucket), partial)
+  assert.equal(hours.has(daily.bucket), false)
+  assert.equal(hours.has(today + hour), false)
+  assert.equal(days.get(today), last)
+  assert.equal(days.get(today - day), daily)
+  assert.equal(days.has(today - 2 * day), false)
+})
+
+test('the history cursor snaps to observations and exposes empty periods between them', () => {
+  const first = today + 5 * 60, last = today + 4 * hour + 55 * 60
+  assert.equal(priceUnderCursor([first, last], today + 11 * 60, hour), first)
+  assert.equal(priceUnderCursor([first, last], today + 2 * hour + 17 * 60, hour), today + 2 * hour)
+  assert.equal(priceUnderCursor([first, last], today + 4 * hour + 60, hour), last)
+  assert.equal(priceUnderCursor([today, today + 3 * day], today + 1.6 * day, day), today + 2 * day)
+})
+
+test('a daily bulk summary yields to measured listing counts from the same UTC day', () => {
+  const bulk: DistributionReading = { kind: 'bulk', bucket: today, observed: today + 4 * day,
+    ask: 50, listed: 2318, at_ask: null, quantiles: [null,null,97,null,null], bands: null }
+  const hourRow: DistributionReading = { ...bulk, kind: 'hour', bucket: today + 21 * hour,
+    observed: today + 21 * hour + 85, depth5: 41, listed: 541 }
+  const local: DistributionReading = { ...bulk, kind: 'live', bucket: today + 15 * hour,
+    observed: today + 15 * hour, at_ask: 2, listed: 2 }
+  for (const rows of [[hourRow, bulk, local], [local, bulk, hourRow]]) {
+    assert.equal(distributionIndex(rows, false).get(today), hourRow)
+    assert.equal(distributionIndex(rows, true).get(local.bucket), local)
+  }
+  assert.deepEqual(historicalSplit(hourRow), {nearAsk: true, units: 41, above: 500})
+  assert.deepEqual(historicalSplit(local), {nearAsk: false, units: 2, above: 0})
+  assert.equal(historicalSplit({...hourRow, depth5: 542}), undefined)
+  assert.equal(historicalSplit({...bulk, at_ask: 5}), undefined)
+})
+
+test('item price line reaches the current ask across adjacent days and within the latest hour', () => {
+  const x = (time: number) => time - today
+  const y = (price: number) => price
+  assert.equal(itemPricePath([[today - day, 16]], [today, 39], day, x, y), 'M-86400 16 L0 39')
+  assert.equal(itemPricePath([[today - hour, 14], [today, 16]], [today + 900, 39], hour, x, y),
+    'M-3600 14 L0 16 L900 39')
+  assert.equal(itemPricePath([[today - 2 * hour, 16]], [today, 39], hour, x, y), 'M-7200 16 M0 39')
+  assert.equal(itemPricePath([[today - 2 * day, 16]], [today, 39], day, x, y), 'M-172800 16 M0 39')
+  assert.equal(itemPricePath([[today - day, 16]], undefined, day, x, y), 'M-86400 16')
+  assert.equal(itemPricePath([], [today, 39], day, x, y), 'M0 39')
+})
+
 const obs = (item: number, t: number, ask: number, kind: Observation['kind'] = 'hour'): Observation => ({
   item,
   bucket: t,
@@ -109,6 +189,20 @@ test('daily backfill and matched hourly results keep their distinct meanings', (
   assert.equal(last.sale.value, 20)
   assert.equal(last.demand.value, 0)
   assert.equal(last.hours, 21)
+})
+
+test('changing resolution preserves the range statistics and keeps daily-only prices out of hourly gaps', () => {
+  const t = today - day
+  const rows = [obs(1, t, 100), obs(2, t, 10), obs(1, t + hour, 90), obs(2, t + hour, 20), obs(1, t - day, 7, 'bulk')]
+  const hourly = recipeHistory(rows, r, items, defaults, 30, today, 'hourly')
+  const daily = recipeHistory(rows, r, items, defaults, 30, today, 'daily')
+  assert.equal(hourly.points.length, 720)
+  assert.equal(daily.points.length, 30)
+  assert.equal(hourly.median, daily.median)
+  assert.equal(hourly.observedDays, daily.observedDays)
+  assert.equal(hourly.points.find(p => p.t === t - day)?.sale.value, null)
+  assert.equal(daily.points.find(p => p.t === t - day)?.sale.value, 14)
+  assert.deepEqual(daily.points.find(p => p.t === t)?.inputs, [{ id: 2, quantity: 3, unit: 15, source: 'Auction House' }])
 })
 
 test('profit changes color at the interpolated break-even point and never connects missing observations', () => {

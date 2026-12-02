@@ -3,6 +3,7 @@ local dispatcher = CreateFrame("Frame")
 local refreshQueued = false
 local snapshotQueued = false
 function G.syncToDesktop()
+    G.captureCharacterLevel()
     G.db.capital = GetMoney()
     G.captureDesktopInventory()
     ReloadUI()
@@ -28,7 +29,7 @@ end
 
 local events = {
     "ADDON_LOADED", "TRADE_SKILL_SHOW", "TRADE_SKILL_LIST_UPDATE", "TRADE_SKILL_CLOSE",
-    "PLAYER_LOGIN", "PLAYER_ENTERING_WORLD", "PLAYER_LOGOUT", "NEW_RECIPE_LEARNED", "SKILL_LINES_CHANGED", "BAG_UPDATE_DELAYED", "PLAYER_MONEY",
+    "PLAYER_LOGIN", "PLAYER_ENTERING_WORLD", "PLAYER_LOGOUT", "PLAYER_LEVEL_UP", "NEW_RECIPE_LEARNED", "SKILL_LINES_CHANGED", "BAG_UPDATE_DELAYED", "PLAYER_MONEY",
     "BANKFRAME_OPENED", "BANKFRAME_CLOSED", "PLAYERBANKSLOTS_CHANGED", "MERCHANT_SHOW",
     "MERCHANT_UPDATE", "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED", "AUCTION_HOUSE_THROTTLED_SYSTEM_READY",
     "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED", "AUCTION_HOUSE_BROWSE_RESULTS_ADDED", "AUCTION_HOUSE_BROWSE_FAILURE",
@@ -69,7 +70,10 @@ dispatcher:SetScript("OnEvent", function(_, event, first, second)
     if event == "PLAYER_LOGOUT" then
         G.captureDesktopInventory()
         return
+    elseif event == "PLAYER_LEVEL_UP" then
+        G.captureCharacterLevel(first)
     elseif event == "PLAYER_LOGIN" or event == "PLAYER_ENTERING_WORLD" or event == "PLAYER_MONEY" then
+        if event ~= "PLAYER_MONEY" then G.captureCharacterLevel() end
         -- Capture the wallet while the character is active. During logout GetMoney() can return zero.
         G.db.capital = GetMoney()
     elseif event == "TRADE_SKILL_SHOW" then

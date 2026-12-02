@@ -1,5 +1,6 @@
 import { useMemo } from 'react'
 import { useNavField } from './navigation'
+import { EconomyItemLink } from '../components/EconomyItemLink'
 import { Money, Numeric, pct } from '../components/Display'
 import observed from '../data/disenchant.json'
 import { disenchantRows } from '../engine/disenchant'
@@ -38,7 +39,7 @@ export function DisenchantScanner({ items, book, s }: Pick<CraftInputs,'items'|'
         <div><dt>Estimated loss on one item</dt><dd>{risk(row.low,row.high)}</dd></div>
       </dl>
       <div className="econ-tier-list"><table><thead><tr><th>Material</th><th>Observed</th><th>Qty / drop</th><th>Net / unit</th></tr></thead>
-        <tbody>{row.value.outcomes.map(m => <tr key={m.item}><th>{items[m.item]?.name ?? m.item}</th><td>{pct(m.count / row.band.samples)}</td>
+        <tbody>{row.value.outcomes.map(m => <tr key={m.item}><th><EconomyItemLink id={m.item} name={items[m.item]?.name}/></th><td>{pct(m.count / row.band.samples)}</td>
           <td>{m.low === m.high ? m.low : m.low + '–' + m.high}</td><td><Money value={m.net}/></td></tr>)}</tbody></table></div>
       <p className="hint">Loss is estimated for a randomly chosen item in this purchase at its quoted cost. A range reflects incomplete quantity counts. Material values use the lowest asks after the fee on each unit.</p>
       <details><summary>Purchase lots</summary>{row.purchase.takes.map(t => <p key={t.auctionId}>Auction {t.auctionId} · {t.quantity} for <Money value={t.cost}/></p>)}</details>

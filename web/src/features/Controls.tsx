@@ -45,6 +45,15 @@ export function SettingsForm({ s, set, capitalSource }: Common & { capitalSource
       <h3>Capital & capacity</h3>
       <div className="field-grid">
         <Numeric
+          label={capitalSource === 'manual' ? 'Character level' : 'Character level (addon)'}
+          disabled={capitalSource !== 'manual'}
+          value={s.characterLevel}
+          min={1}
+          nullable
+          placeholder="Unknown"
+          onChange={(v) => change('characterLevel', v)}
+        />
+        <Numeric
           label={capitalSource === 'manual' ? 'Available capital (gold)' : capitalSource === 'synced' ? 'Character gold (synced)' : 'Waiting for character gold'}
           disabled={capitalSource !== 'manual'}
           value={capitalSource === 'waiting' ? null : s.capital / 10000}

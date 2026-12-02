@@ -264,6 +264,20 @@ a {
   width: 30px; height: 32px; flex-shrink: 0; padding: 0; background: transparent; color: var(--muted);
 }
 .favorite-star { border-color: transparent; }
+.economy-item-link { color: var(--gold); text-decoration: underline; text-decoration-color: #827550; text-underline-offset: 3px; }
+.economy-item-link:hover, .economy-item-link:focus-visible { color: #f5db9e; text-decoration-color: currentColor; }
+.product-market-link { display:inline-block; padding-block:3px; font-size:13px; }
+.product-head .product-market-link { margin-top:6px; }
+.ingredient-market h2 { display: flex; align-items: center; gap: 10px; }
+.ingredient-market .econ-detail { align-self: start; }
+.ingredient-market > section.econ-detail { grid-template-columns: minmax(0, 1fr); }
+.price-history-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; margin: 8px 0; }
+.price-history-controls label { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+.price-history-controls select { padding-block: 4px; }
+.price-history-inspect { display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; }
+.price-history-inspect button { padding:2px 6px; font-size:12px; }
+.price-distribution figcaption small { display:block; color:var(--muted); font:12px/1.6 'Segoe UI',sans-serif; }
+.price-distribution dl + dl { margin-top:8px; }
 .favorite-star[aria-pressed="true"], .favorites-shortcut svg { color: var(--gold); }
 .book-favorite-row { display: flex; align-items: flex-start; }
 .book-favorite-row details { flex: 1; min-width: 0; }
@@ -1086,6 +1100,9 @@ main {
 .economy .metrics { margin:0; }
 .economy .metric>strong { font-size:24px; }
 .econ-grid { display:grid; grid-template-columns:minmax(0,1.8fr) minmax(310px,1fr); gap:16px; align-items:start; }
+@media (min-width:1051px) {
+  .ingredient-market { grid-template-columns: minmax(280px, 0.8fr) minmax(0, 1.8fr); }
+}
 .econ-toolbar,.econ-scopes,.econ-rules,.econ-order { display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
 .econ-toolbar { padding:16px; justify-content:space-between; }
 .econ-toolbar .search { flex:1 1 170px; min-width:0; margin:0; }
@@ -1134,7 +1151,14 @@ main {
 .econ-facts dt { color:var(--muted); }
 .econ-facts dd { margin:0; text-align:right; font-family:var(--mono); }
 .econ-add { justify-self:start; }
-.econ-charts figure { margin:0; padding:12px 0; border-top:1px solid var(--line); }
+.econ-charts {
+  display:grid;
+  gap:16px;
+  /* Each chart gets at least half a row, or the entire row in a narrow detail pane. */
+  --chart-min: max(280px, calc(50% - 8px));
+  grid-template-columns:repeat(auto-fit,minmax(min(100%, var(--chart-min)),1fr));
+}
+.econ-charts figure { min-width:0; margin:0; padding:12px 0; border-top:1px solid var(--line); }
 .econ-charts figcaption { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:baseline; gap:5px; }
 .econ-charts svg { width:100%; display:block; background:var(--bg); margin:7px 0; border-radius:4px; }
 .econ-charts svg text { fill:var(--muted); font:10px var(--mono); }
@@ -1147,8 +1171,23 @@ main {
 .econ-chart-key { display:flex; gap:10px; flex-wrap:wrap; color:var(--gold); font-size:11px; margin:6px 0; }
 .short-key { color:#8fceb4; } .long-key { color:#9fadda; }
 .econ-tier-list { max-height:220px; overflow:auto; }
-@media(max-width:1050px) { .econ-grid { grid-template-columns:minmax(0,1fr); } .econ-charts { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; } }
-@media(max-width:600px) { .econ-charts { display:block; } .econ-toolbar { align-items:stretch; } .econ-table td,.econ-table th { padding:7px 5px; } }
+.ingredient-listings { max-height:none; }
+.ingredient-listings th,.ingredient-listings td { padding-inline:6px; }
+.ingredient-listings th,.ingredient-listings td:last-child { white-space:normal; }
+.price-distribution { margin:0; padding-top:12px; border-top:1px solid var(--line); }
+.price-distribution table { width:100%; border-collapse:collapse; margin:6px 0 10px; }
+.price-distribution thead th { color:var(--muted); font-size:11px; font-weight:400; padding-bottom:4px; white-space:nowrap; }
+.price-distribution th { text-align:left; }
+.price-distribution thead th:last-child,.price-distribution td:last-child { text-align:right; }
+.price-distribution tbody th,.price-distribution tbody td { font:11px/1.65 var(--mono); font-variant-numeric:tabular-nums; }
+.price-distribution tbody th { white-space:nowrap; }
+.price-distribution .distribution-track { width:100%; padding:0 10px; }
+.distribution-track span { display:block; height:9px; min-width:1px; border-radius:0 2px 2px 0; background:var(--gold); }
+.price-distribution dl { display:flex; flex-wrap:wrap; justify-content:space-between; gap:6px 12px; margin:0; }
+.price-distribution dt { color:var(--muted); font-size:11px; }
+.price-distribution dd { margin:2px 0 0; font:12px var(--mono); }
+@media(max-width:1050px) { .econ-grid { grid-template-columns:minmax(0,1fr); } }
+@media(max-width:600px) { .econ-toolbar { align-items:stretch; } .econ-table td,.econ-table th { padding:7px 5px; } }
 .chart text {
   font: 10px var(--mono);
   fill: #a0ab9c;
@@ -1920,3 +1959,14 @@ footer img {
 .trade-evidence { display:grid; gap:6px; border-top:1px solid var(--line); padding-top:12px; }
 .trade-evidence h3 { margin:0; font-size:15px; }
 .trade-evidence button { justify-self:start; }
+.recipe-requirements {
+  display: grid;
+  gap: 3px;
+  margin-top: 6px;
+  color: var(--muted);
+  font: 400 12px/1.4 'Segoe UI', sans-serif;
+  white-space: normal;
+}
+.recipe-requirements.compact { font-size: 11px; }
+.recipe-requirements > .requirement-above { display: flex; align-items: baseline; gap: 4px; color: var(--gold); }
+.requirement-above svg { flex: none; align-self: flex-start; margin-top: 2px; }

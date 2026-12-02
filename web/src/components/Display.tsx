@@ -214,6 +214,7 @@ export function Numeric({
   min = 0,
   step = 1,
   nullable = false,
+  placeholder,
   disabled = false,
 }: {
   label: string
@@ -223,6 +224,7 @@ export function Numeric({
   max?: number
   step?: number
   nullable?: boolean
+  placeholder?: string
   disabled?: boolean
 }) {
   return (
@@ -235,7 +237,7 @@ export function Numeric({
         max={max}
         step={step}
         value={value ?? ''}
-        placeholder={nullable ? 'Unlimited' : undefined}
+        placeholder={placeholder ?? (nullable ? 'Unlimited' : undefined)}
         onChange={(e) => {
           if (nullable && e.target.value === '') {
             onChange(null)

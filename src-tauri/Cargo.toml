@@ -1,6 +1,6 @@
 [package]
 name = "goblin-bi"
-version = "0.10.0"
+version = "0.10.9"
 edition = "2021"
 description = "Goblin BI crafting terminal"
 authors = ["Goblin BI"]

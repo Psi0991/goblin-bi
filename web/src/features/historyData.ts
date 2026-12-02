@@ -5,20 +5,46 @@ import {
   percentiles,
   weightedPrice,
   type Item,
+  type Listing,
   type Recipe,
   type Settings,
 } from '../engine/economics'
 import type { MarketSnapshot } from '../providers/snapshot'
+import { exactMarketId, listingTiers } from '../engine/economy'
+import { priceDistribution } from './priceDistribution'
 
 export const hour = 3600,
   day = 24 * hour
 const bucket = (t: number, size: number) => Math.floor(t / size) * size
 const seconds = (s?: string | null) => (s ? Math.floor(Date.parse(s) / 1000) : 0)
-export function captureMarket(snap: MarketSnapshot) {
+type CapturedDistribution = [number, number, number, number[], [number, number, number][]]
+
+function captureDistributions(lots: Listing[], auctions: number, commodities: number, result: CapturedDistribution[]) {
+  const groups = new Map<number, Listing[]>()
+  for (const lot of lots) {
+    const id = exactMarketId(lot)
+    if (id === null) continue
+    const group = groups.get(id)
+    if (group) group.push(lot)
+    else groups.set(id, [lot])
+  }
+  for (const [id, group] of groups) {
+    const ordinary = group.some(lot => !lot.commodity), goods = group.some(lot => lot.commodity)
+    if ((ordinary && !auctions) || (goods && !commodities)) continue
+    const stamp = Math.max(ordinary ? auctions : 0, goods ? commodities : 0)
+    const tiers = listingTiers(group)
+    const { bands, quantiles } = priceDistribution({ tiers })
+    result.push([id, stamp, tiers[0].units, quantiles.map(q => q.price), bands.map(b => [b.low, b.high, b.units])])
+  }
+}
+
+export function captureMarket(snap: MarketSnapshot, includeDistributions = false) {
   const auctions = seconds(snap.listingTimes?.auctions),
     commodities = seconds(snap.listingTimes?.commodities)
   const rows: number[][] = []
+  const distributions: CapturedDistribution[] | undefined = includeDistributions ? [] : undefined
   for (const [id, lots] of indexListings(snap.listings)) {
+    if (distributions) captureDistributions(lots, auctions, commodities, distributions)
     const ordinary = lots.some((l) => !l.commodity),
       goods = lots.some((l) => l.commodity)
     if (ordinary && goods && bucket(auctions, hour) !== bucket(commodities, hour)) continue
@@ -37,7 +63,7 @@ export function captureMarket(snap: MarketSnapshot) {
     const hours = snap.demandHours?.[id]
     return hours ? [[Number(id), v, hours]] : []
   })
-  return { auctions, commodities, rows, rates, rate_at: seconds(snap.demandAsOf) || null }
+  return { auctions, commodities, rows, distributions, rates, rate_at: seconds(snap.demandAsOf) || null }
 }
 
 type Kind = 'live' | 'hour' | 'rate' | 'liveDay' | 'hourDay' | 'rateDay' | 'bulk' | 'candle'
@@ -59,6 +85,7 @@ export interface Observation {
   hours: NumberOrGap
 }
 export type HistoryRange = 1 | 7 | 30 | 90
+export type HistoryResolution = 'auto' | 'hourly' | 'daily'
 type Value = { value: NumberOrGap; source: string }
 export type HistoryPoint = {
   t: number
@@ -107,6 +134,7 @@ export function recipeHistory(
   s: Settings,
   range: HistoryRange,
   now: number,
+  resolution: HistoryResolution = 'auto',
 ) {
   const timeline = new Map<number, ItemsAtTime>()
   for (const obs of records) {
@@ -197,11 +225,16 @@ export function recipeHistory(
     else byDay.set(d, [point])
   }
   const daily: HistoryPoint[] = []
+  const showDaily = resolution === 'daily' || (resolution === 'auto' && range > 7)
   for (const [d, group] of byDay) {
     const result = blank(d),
       observations = timeline.get(d)?.get(r.outputId)
     for (const metric of ['profit', 'sale', 'cost', 'demand', 'listed'] as const)
       result[metric] = summarize(group.map((p) => p[metric]))
+    if (showDaily) result.inputs = r.reagents.map(({ itemId, quantity }, i) => {
+      const v = summarize(group.map(p => value(p.inputs[i].unit, p.inputs[i].source)))
+      return { id: itemId, quantity, unit: v.value, source: v.source || 'No matching hourly price' }
+    })
     const price = observations?.liveDay ?? observations?.bulk ?? observations?.hourDay
     if (price && result.sale.value === null && s.saleMode !== 'custom' && price[saleField] != null) {
       result.sale = value(price[saleField]! * r.outputQty, sources[price.kind])
@@ -219,8 +252,8 @@ export function recipeHistory(
   }
   const completed = daily.filter((p) => p.t < currentDay && p.profit.value !== null)
   return {
-    points: range <= 7 ? hourly.filter((p) => p.t > currentHour - range * day) : daily.slice(-range),
-    daily: range > 7,
+    points: showDaily ? daily.slice(-range) : hourly.filter((p) => p.t > currentHour - range * day),
+    daily: showDaily,
     median: median(completed.map((p) => p.profit.value!)),
     observedDays: completed.length,
     profitableDays: completed.filter((p) => p.profit.value! > 0).length,

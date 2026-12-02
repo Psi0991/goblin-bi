@@ -42,11 +42,15 @@ function G.captureProfession()
     if not profession or not profession.professionID then return end
     local ids = api.GetAllRecipeIDs()
     if not ids or #ids == 0 then return end
-    local scanned, known = {}, {}
+    local scanned, known, learnLevels = {}, {}, {}
     for _, id in ipairs(ids) do
         local info = api.GetRecipeInfo(id)
         if not info then return end -- The client has not populated the full list yet.
         if info.learned and not info.isDummyRecipe then known[id] = true end
+        if C_Spell and C_Spell.GetSpellLevelLearned and not info.isDummyRecipe then
+            local level = C_Spell.GetSpellLevelLearned(id)
+            if level and level > 0 then learnLevels[id] = level end
+        end
         local r = learnedRecipe(id, info)
         if r then
             r.profession = profession.professionID
@@ -55,7 +59,7 @@ function G.captureProfession()
     end
     G.db.professions = G.db.professions or {}
     G.db.professions[profession.professionID] = {name = profession.professionName,
-        skill = profession.skillLevel, known = known, at = time()}
+        skill = profession.skillLevel, known = known, learnLevels = learnLevels, at = time()}
     for id, r in pairs(G.db.recipes) do
         if r.profession == profession.professionID and not scanned[id] then G.db.recipes[id] = nil end
     end

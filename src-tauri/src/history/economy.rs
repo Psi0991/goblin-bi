@@ -110,19 +110,37 @@ fn median(values: &mut [i64]) -> f64 {
     (values[(values.len() - 1) / 2] as f64 + values[values.len() / 2] as f64) / 2.
 }
 
-fn read(db: &Connection, market: &str, at: i64) -> Result<MarketEvidence> {
-    let mut result = MarketEvidence::default();
+fn price_evidence(
+    db: &Connection,
+    market: &str,
+    at: i64,
+    item: Option<i64>,
+    result: &mut MarketEvidence,
+) -> Result<Vec<(i64, i64)>> {
     let today = at / DAY * DAY;
+    let scope = if item.is_some() {
+        "item=?4"
+    } else {
+        "?4 IS NULL"
+    };
+    let mut hours = Vec::new();
+    let captures = if item.is_some() {
+        "UNION ALL SELECT item,stamp,ask,2 FROM price_distributions
+            WHERE market=?1 AND item=?4 AND stamp BETWEEN ?2 AND ?3"
+    } else {
+        ""
+    };
     // Prefer the local live ask for each hour. One median per completed day gives every day equal weight.
-    let mut prices = db.prepare("WITH candidates AS (
-      SELECT item,bucket,ask,kind='live' AS priority FROM observations WHERE market=?1 AND bucket BETWEEN ?2 AND ?3 AND kind IN ('live','hour') AND ask>0
-      UNION ALL SELECT item,stamp,ask,1 FROM economy_variant_prices WHERE market=?1 AND stamp BETWEEN ?2 AND ?3
+    let mut prices = db.prepare(&format!("WITH candidates AS (
+      SELECT item,bucket,ask,kind='live' AS priority FROM observations WHERE market=?1 AND {scope} AND bucket BETWEEN ?2 AND ?3 AND kind IN ('live','hour') AND ask>0
+      UNION ALL SELECT item,stamp,ask,1 FROM economy_variant_prices WHERE market=?1 AND {scope} AND stamp BETWEEN ?2 AND ?3
+      {captures}
     ), hourly AS (SELECT item,bucket,ask,row_number() OVER(PARTITION BY item,bucket/3600 ORDER BY priority DESC,bucket DESC) n FROM candidates)
-    SELECT item,bucket,ask FROM hourly WHERE n=1 ORDER BY item,bucket").map_err(err)?;
+    SELECT item,bucket,ask FROM hourly WHERE n=1 ORDER BY item,bucket")).map_err(err)?;
     let mut per_day = BTreeMap::<(i64, i64), Vec<i64>>::new();
     let mut recent = BTreeMap::<i64, Vec<i64>>::new();
     let mut rows = prices
-        .query(params![market, today - 30 * DAY, at])
+        .query(params![market, today - 30 * DAY, at, item])
         .map_err(err)?;
     while let Some(row) = rows.next().map_err(err)? {
         let (id, t, ask): (i64, i64, i64) = (
@@ -130,6 +148,9 @@ fn read(db: &Connection, market: &str, at: i64) -> Result<MarketEvidence> {
             row.get(1).map_err(err)?,
             row.get(2).map_err(err)?,
         );
+        if item.is_some() {
+            hours.push((t, ask));
+        }
         if t >= at - DAY {
             recent.entry(id).or_default().push(ask);
         }
@@ -138,9 +159,9 @@ fn read(db: &Connection, market: &str, at: i64) -> Result<MarketEvidence> {
         }
     }
     let mut daily = BTreeMap::new();
-    let mut fallback = db.prepare("SELECT item,bucket,ask FROM observations WHERE market=? AND bucket>=? AND bucket<? AND kind IN ('bulk','liveDay','hourDay') AND ask>0 ORDER BY CASE kind WHEN 'liveDay' THEN 2 WHEN 'bulk' THEN 1 ELSE 0 END").map_err(err)?;
+    let mut fallback = db.prepare(&format!("SELECT item,bucket,ask FROM observations WHERE market=?1 AND {scope} AND bucket>=?2 AND bucket<?3 AND kind IN ('bulk','liveDay','hourDay') AND ask>0 ORDER BY CASE kind WHEN 'liveDay' THEN 2 WHEN 'bulk' THEN 1 ELSE 0 END")).map_err(err)?;
     let mut rows = fallback
-        .query(params![market, today - 30 * DAY, today])
+        .query(params![market, today - 30 * DAY, today, item])
         .map_err(err)?;
     while let Some(row) = rows.next().map_err(err)? {
         daily.insert(
@@ -165,6 +186,39 @@ fn read(db: &Connection, market: &str, at: i64) -> Result<MarketEvidence> {
     for (id, mut asks) in recent {
         result.items.entry(id).or_default().recent = Some(median(&mut asks));
     }
+    Ok(hours)
+}
+
+#[derive(Serialize)]
+pub struct ItemPrices {
+    hours: Vec<(i64, i64)>,
+    days: Vec<(i64, f64, bool)>,
+    readings: Vec<super::distribution::Reading>,
+}
+
+#[tauri::command]
+pub async fn economy_item_prices(app: AppHandle, house: House, item: i64) -> Result<ItemPrices> {
+    let path = db_path(&app)?;
+    let market = house.key()?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut db = open(path)?;
+        let tx = db.transaction().map_err(err)?;
+        let mut evidence = MarketEvidence::default();
+        let at = now();
+        let hours = price_evidence(&tx, &market, at, Some(item), &mut evidence)?;
+        Ok(ItemPrices {
+            hours,
+            days: evidence.items.remove(&item).unwrap_or_default().days,
+            readings: super::distribution::readings(&tx, &market, item, at)?,
+        })
+    })
+    .await
+    .map_err(err)?
+}
+
+fn read(db: &Connection, market: &str, at: i64) -> Result<MarketEvidence> {
+    let mut result = MarketEvidence::default();
+    price_evidence(db, market, at, None, &mut result)?;
 
     for (is_proxy,sql) in [(false,"SELECT item,ask,AVG(units),COUNT(*) FROM economy_sales WHERE market=?1 AND hour BETWEEN ?2 AND ?3 GROUP BY item,ask"),
        // Within each kind the primary key makes MAX(bucket) unique. SQLite takes
@@ -286,10 +340,7 @@ mod tests {
     }
     #[test]
     fn hourly_proxy_pairs_the_latest_eligible_price_and_rate_once_per_hour() {
-        let mut db = Connection::open_in_memory().unwrap();
-        db.execute_batch(include_str!("../history.sql")).unwrap();
-        db.execute_batch(include_str!("economy.sql")).unwrap();
-        db.execute_batch(include_str!("ranking.sql")).unwrap();
+        let mut db = open(":memory:".into()).unwrap();
         let at = 20000 * DAY;
         for (stamp, ask, rate, hours) in [
             (1, 7, 240, 24),
@@ -311,6 +362,7 @@ mod tests {
         let db = Connection::open_in_memory().unwrap();
         db.execute_batch(include_str!("../history.sql")).unwrap();
         db.execute_batch(include_str!("economy.sql")).unwrap();
+        db.execute_batch(include_str!("distribution.sql")).unwrap();
         let t = 20000 * DAY + 100;
         record_book(
             &db,
@@ -336,6 +388,11 @@ mod tests {
         assert!(data.items[&-51].arrivals.is_empty());
         assert_eq!(data.items[&-52].arrivals, vec![(0, 100, 5)]);
         assert_eq!(data.items[&-52].recent, Some(100.));
+        let mut item = MarketEvidence::default();
+        let hours = price_evidence(&db, "a", t + 610, Some(-52), &mut item).unwrap();
+        assert_eq!(hours, [(t + 600, 100)]);
+        assert_eq!(item.items.len(), 1);
+        assert_eq!(item.items[&-52].days, data.items[&-52].days);
         assert!(read(&db, "b", t + 610).unwrap().items[&-51]
             .arrivals
             .is_empty());
@@ -359,17 +416,10 @@ mod tests {
             (t + 2 * HOUR, 400, "hour"),
             (t + DAY, 3, "bulk"),
         ] {
-            super::super::store(
-                &db,
-                "a",
-                &super::super::Point {
-                    item: 1,
-                    bucket: stamp,
-                    observed: stamp,
-                    ask: Some(price),
-                    kind: kind.into(),
-                    ..Default::default()
-                },
+            db.execute(
+                "INSERT INTO observations (market,item,bucket,observed,ask,kind)
+                VALUES ('a',1,?1,?1,?2,?3)",
+                params![stamp, price, kind],
             )
             .unwrap();
         }

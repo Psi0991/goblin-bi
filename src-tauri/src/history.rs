@@ -8,6 +8,7 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use tauri::{AppHandle, Manager, State};
+mod distribution;
 pub mod economy;
 
 const DAY: i64 = 86400;
@@ -53,7 +54,7 @@ fn open(path: PathBuf) -> Result<Connection> {
         tx.execute("UPDATE observations SET bucket=observed WHERE kind IN ('live','rate') AND bucket<>observed", []).map_err(err)?;
         tx.pragma_update(None, "user_version", 1).map_err(err)?;
         tx.commit().map_err(err)?;
-    } else if version > 3 {
+    } else if version > 5 {
         return Err("This history database requires a newer Goblin BI version.".into());
     }
     if version < 2 {
@@ -72,6 +73,34 @@ fn open(path: PathBuf) -> Result<Connection> {
         tx.execute_batch(include_str!("history/ranking.sql"))
             .map_err(err)?;
         tx.pragma_update(None, "user_version", 3).map_err(err)?;
+        tx.commit().map_err(err)?;
+    }
+    if version < 4 {
+        let tx = db
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(err)?;
+        tx.execute_batch(include_str!("history/distribution.sql"))
+            .map_err(err)?;
+        tx.pragma_update(None, "user_version", 4).map_err(err)?;
+        tx.commit().map_err(err)?;
+    }
+    if version < 5 {
+        let tx = db
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(err)?;
+        // Another desktop instance can finish the upgrade while this connection waits for its write lock.
+        let has_depth: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('observations') WHERE name='depth5')",
+            [], |r| r.get(0),
+        ).map_err(err)?;
+        if !has_depth {
+            tx.execute_batch(
+                "ALTER TABLE observations ADD COLUMN depth5 INTEGER;
+                DELETE FROM downloads WHERE item>0 AND error IS NULL;",
+            )
+            .map_err(err)?;
+        }
+        tx.pragma_update(None, "user_version", 5).map_err(err)?;
         tx.commit().map_err(err)?;
     }
     db.pragma_update(None, "synchronous", "NORMAL")
@@ -117,15 +146,21 @@ pub struct Point {
     at_ask: Option<i64>,
     demand: Option<i64>,
     hours: Option<i64>,
+    #[serde(skip)]
+    depth5: Option<i64>,
 }
 fn store(db: &Connection, key: &str, p: &Point) -> Result<()> {
-    let mut st=db.prepare_cached("INSERT INTO observations VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15)
+    let mut st=db.prepare_cached("INSERT INTO observations
+        (market,item,bucket,kind,observed,ask,p5,p25,p50,p75,p95,listed,at_ask,demand,hours,depth5)
+        VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16)
         ON CONFLICT(market,item,bucket,kind) DO UPDATE SET observed=excluded.observed,ask=excluded.ask,
         p5=excluded.p5,p25=excluded.p25,p50=excluded.p50,p75=excluded.p75,p95=excluded.p95,listed=excluded.listed,
-        at_ask=excluded.at_ask,demand=excluded.demand,hours=excluded.hours WHERE excluded.observed>observations.observed").map_err(err)?;
+        at_ask=excluded.at_ask,demand=excluded.demand,hours=excluded.hours,depth5=excluded.depth5
+        WHERE excluded.observed>observations.observed OR (excluded.observed=observations.observed
+            AND observations.depth5 IS NULL AND excluded.depth5 IS NOT NULL)").map_err(err)?;
     st.execute(params![
         key, p.item, p.bucket, p.kind, p.observed, p.ask, p.p5, p.p25, p.p50, p.p75, p.p95,
-        p.listed, p.at_ask, p.demand, p.hours
+        p.listed, p.at_ask, p.demand, p.hours, p.depth5
     ])
     .map_err(err)?;
     Ok(())
@@ -133,7 +168,7 @@ fn store(db: &Connection, key: &str, p: &Point) -> Result<()> {
 // Roll complete UTC days before removing hourly rows. Daily minima and means are display summaries.
 fn retain(db: &Connection, at: i64) -> Result<()> {
     let cutoff = at / DAY * DAY - 30 * DAY;
-    db.execute("INSERT OR REPLACE INTO observations
+    db.execute("INSERT OR REPLACE INTO observations (market,item,bucket,kind,observed,ask,p5,p25,p50,p75,p95,listed,at_ask,demand,hours)
         SELECT market,item,bucket/86400*86400,kind||'Day',MAX(observed),MIN(ask),ROUND(AVG(p5)),ROUND(AVG(p25)),
         ROUND(AVG(p50)),ROUND(AVG(p75)),ROUND(AVG(p95)),ROUND(AVG(listed)),NULL,ROUND(AVG(demand)),MIN(hours)
         FROM observations WHERE kind IN ('live','hour','rate') AND bucket<?1 GROUP BY market,item,bucket/86400,kind",
@@ -156,6 +191,7 @@ pub struct Capture {
     commodities: i64,
     // item, publication time, lowest, P5/P25/P50/P75/P95, total units, units at the lowest ask.
     rows: Vec<[i64; 10]>,
+    distributions: Option<Vec<distribution::Capture>>,
     rates: Vec<[i64; 3]>,
     rate_at: Option<i64>,
     lots: Option<Vec<economy::Lot>>,
@@ -167,6 +203,16 @@ fn record(db: &mut Connection, key: &str, capture: Capture, at: i64) -> Result<(
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(err)?;
     let valid_time = |t: i64| t >= at / DAY * DAY - 30 * DAY && t <= at + 300;
+    if let Some(distributions) = capture.distributions {
+        distribution::store(
+            &tx,
+            key,
+            capture.auctions,
+            capture.commodities,
+            at,
+            distributions,
+        )?;
+    }
     if let Some(lots) = &capture.lots {
         for (commodity, stamp) in [(false, capture.auctions), (true, capture.commodities)] {
             if valid_time(stamp) {
@@ -308,6 +354,7 @@ pub async fn history_read(app: AppHandle, house: House, ids: Vec<u32>) -> Result
                         at_ask: r.get(11)?,
                         demand: r.get(12)?,
                         hours: r.get(13)?,
+                        ..Default::default()
                     })
                 })
                 .map_err(err)?;
@@ -428,6 +475,12 @@ fn item_history(
             .filter_map(|(_, (_, j))| number(&series["sold"][*j]));
         let (total, hours) =
             volumes.fold((0i64, 0i64), |(sum, n), v| (sum.saturating_add(v), n + 1));
+        let listed = number(&series["listed"][i]);
+        let depth5 = series["depth5"]
+            .as_array()
+            .filter(|v| v.len() == times.len())
+            .and_then(|v| number(&v[i]))
+            .filter(|&n| n > 0 && listed.is_some_and(|total| n <= total));
         store(
             db,
             key,
@@ -438,7 +491,8 @@ fn item_history(
                 observed: stamp,
                 ask: number(&series["ask"][i]),
                 p50: number(&series["median"][i]),
-                listed: number(&series["listed"][i]),
+                listed,
+                depth5,
                 demand: (hours > 0)
                     .then(|| total.saturating_mul(24).saturating_add(hours / 2) / hours),
                 hours: (hours > 0).then_some(hours),
@@ -602,10 +656,7 @@ mod tests {
     use serde_json::json;
     #[test]
     fn distinct_publications_in_one_hour_remain_separate() {
-        let mut db = Connection::open_in_memory().unwrap();
-        db.execute_batch(include_str!("history.sql")).unwrap();
-        db.execute_batch(include_str!("history/ranking.sql"))
-            .unwrap();
+        let mut db = open(":memory:".into()).unwrap();
         let t = 20000 * DAY;
         for stamp in [t + 1, t + 600, t + 600] {
             record(&mut db, "us-2-114", capture(stamp), t + 700).unwrap();
@@ -637,7 +688,7 @@ mod tests {
                     let version: i64 = db
                         .pragma_query_value(None, "user_version", |r| r.get(0))
                         .unwrap();
-                    assert_eq!(version, 3);
+                    assert_eq!(version, 5);
                 });
             }
         });
@@ -652,6 +703,7 @@ mod tests {
             auctions: t,
             commodities: t + 1,
             rows: vec![[77, t, 10, 10, 10, 12, 20, 20, 13, 4]],
+            distributions: None,
             rates: vec![[77, 0, 21]],
             rate_at: Some(t),
             lots: None,
@@ -699,10 +751,7 @@ mod tests {
     }
     #[test]
     fn validates_market_and_uses_measured_hours_for_backfill() {
-        let mut db = Connection::open_in_memory().unwrap();
-        db.execute_batch(include_str!("history.sql")).unwrap();
-        db.execute_batch(include_str!("history/economy.sql"))
-            .unwrap();
+        let mut db = open(":memory:".into()).unwrap();
         let at = 20000 * DAY;
         let doc = json!({"house":{"key":"us-2-114"},"item":{"id":1},
             "series":{"t":[(at-2*HOUR)*1000,at*1000],"ask":[11,15],"listed":[100,99],"median":[12,16],"sold":[null,3]},

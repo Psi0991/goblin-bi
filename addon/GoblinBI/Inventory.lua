@@ -94,6 +94,11 @@ function G.captureBank()
     for id in pairs(tracked) do G.stock(id) end
 end
 
+function G.captureCharacterLevel(level)
+    level = level or (UnitLevel and UnitLevel("player"))
+    if type(level) == "number" and level >= 1 then G.db.characterLevel = level end
+end
+
 function G.captureDesktopInventory()
     if not G.db then return end
     local inventory = {}
@@ -115,6 +120,7 @@ end
 -- All exported keys and quantities are native numeric IDs or counts; no player
 -- or realm names, chat text, links, or addon-specific user identifiers go in JSON.
 function G.planningJSON()
+    G.captureCharacterLevel()
     local known, tracked, itemIDs, inventory = {}, {}, {}, {}
     for id, recipe in pairs(G.db.recipes) do
         known[#known+1] = id
@@ -133,7 +139,7 @@ function G.planningJSON()
             id, s.bags, s.bank, s.alts, s.auctions or 0)
     end
     local stamp = (bankAt and not hasUnknownBank) and ('"' .. date("!%Y-%m-%dT%H:%M:%SZ",bankAt) .. '"') or "null"
-    return string.format('{"capital":%.0f,"feeBps":%d,"known":[%s],"useBank":%s,"useAlts":%s,"bankAsOf":%s,"inventory":{%s}}',
-        GetMoney(), G.db.fee, table.concat(known, ","), tostring(G.db.includeBank),
+    return string.format('{"characterLevel":%s,"capital":%.0f,"feeBps":%d,"known":[%s],"useBank":%s,"useAlts":%s,"bankAsOf":%s,"inventory":{%s}}',
+        tostring(G.db.characterLevel or "null"), GetMoney(), G.db.fee, table.concat(known, ","), tostring(G.db.includeBank),
         tostring(G.db.includeAlts), stamp, table.concat(inventory, ","))
 end

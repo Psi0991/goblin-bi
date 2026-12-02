@@ -1,35 +1,22 @@
 import { amount } from '../components/Display'
-import { DAY } from '../engine/economy'
+import type { MarketItem } from '../engine/economy'
+import { ItemPriceHistory, type PriceHistorySource } from './ItemPriceHistory'
 import type { ScanRow } from './economyScan'
 
 const left = 48,
   right = 345,
   top = 12,
   bottom = 105
-const shortDate = new Intl.DateTimeFormat(undefined, {
-  weekday: 'short',
-  month: 'short',
-  day: 'numeric',
-  timeZone: 'UTC',
-})
-const dayLabel = (t: number) => shortDate.format(t * 1000)
-export function EconomyCharts({
-  row,
-  now,
-  target,
-  quantity,
-}: {
-  row: ScanRow
-  now: number
-  target: number
-  quantity: number
+export function EconomyCharts({ row, now, target, quantity, source }: {
+  row: ScanRow; now: number; target: number; quantity: number; source: PriceHistorySource
 }) {
-  const { item, e, short, long } = row
-  const today = Math.floor(now / DAY) * DAY,
-    start = today - 30 * DAY
-  const xs = (t: number) => left + ((t - start) / (30 * DAY)) * (right - left)
-  const high = Math.max(1, item.ask, ...e.days.map((d) => d[1]))
-  const yp = (p: number) => bottom - (p / high) * (bottom - top)
+  return <div className="econ-charts">
+    <ItemPriceHistory id={row.item.id} name={row.item.name} listing={row.item} days={row.e.days} now={now} source={source}/>
+    <AuctionDepth item={row.item} target={target} quantity={quantity}/>
+  </div>
+}
+
+export function AuctionDepth({ item, target, quantity }: { item: MarketItem; target: number; quantity: number }) {
   const maxPrice = Math.max(item.ask + 1, Math.ceil(Math.max(item.ask * 1.25, target * 1.12)))
   const visible = item.tiers.filter((t) => t.price <= maxPrice)
   const maxUnits = visible.at(-1)?.cumulative ?? 1
@@ -38,64 +25,7 @@ export function EconomyCharts({
   let depth = 'M' + left + ' ' + bottom
   for (const tier of visible) depth += ' H' + xp(tier.price) + ' V' + yu(tier.cumulative)
   depth += ' H' + right
-  const path = e.days
-    .map(([t, p], i) => (i && t - e.days[i - 1][0] === DAY ? 'L' : 'M') + xs(t) + ' ' + yp(p))
-    .join(' ')
   return (
-    <div className="econ-charts">
-      <figure>
-        <figcaption>
-          Price history <small>30 completed days · UTC</small>
-        </figcaption>
-        <svg
-          viewBox="0 0 355 130"
-          role="img"
-          aria-label={'Historical daily asking prices for ' + item.name + '. Current ask ' + amount(item.ask)}
-        >
-          {[0, high].map((v) => (
-            <g key={v}>
-              <line className="grid-line" x1={left} x2={right} y1={yp(v)} y2={yp(v)} />
-              <text x={left - 4} y={yp(v) + 3} textAnchor="end">
-                {amount(v)}
-              </text>
-            </g>
-          ))}
-          {[short.price, long.price].map(
-            (p, i) =>
-              p !== null && (
-                <line
-                  key={i}
-                  className={i ? 'econ-long' : 'econ-short'}
-                  x1={left}
-                  x2={right}
-                  y1={yp(p)}
-                  y2={yp(p)}
-                />
-              ),
-          )}
-          <path className="econ-price" d={path} />
-          {e.days.map(([t, p, low]) => (
-            <circle key={t} className="econ-price-point" r="2" cx={xs(t)} cy={yp(p)}>
-              <title>{dayLabel(t) + ' · ' + amount(p) + (low ? ' · daily low' : ' · typical ask')}</title>
-            </circle>
-          ))}
-          <circle className="econ-now" cx={right} cy={yp(item.ask)} r="3">
-            <title>Current ask · {amount(item.ask)}</title>
-          </circle>
-          <text x={left} y="124">
-            {dayLabel(start)}
-          </text>
-          <text x={right} y="124" textAnchor="end">
-            Now
-          </text>
-        </svg>
-        <div className="econ-chart-key">
-          <span>● Ask</span>
-          <span className="short-key">– – 7d {short.price === null ? '—' : amount(short.price)}</span>
-          <span className="long-key">··· 30d {long.price === null ? '—' : amount(long.price)}</span>
-        </div>
-        {e.days.length === 0 && <small>No completed days for this exact item yet.</small>}
-      </figure>
       <figure>
         <figcaption>
           Auction depth <small>Cumulative units by ask</small>
@@ -155,6 +85,5 @@ export function EconomyCharts({
           </div>
         </details>
       </figure>
-    </div>
   )
 }

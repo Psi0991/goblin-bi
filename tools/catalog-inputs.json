@@ -17,6 +17,7 @@
     "ItemEffect.csv": "91cb8d9389de3088660965501c1ca720050abd48655e3369efb55565dcee5b99",
     "ItemXItemEffect.csv": "34545365043a710f0fc9a312fc547dec0162ac5b9ee97d5c58be1ff918bb7fd8",
     "Spell.csv": "cc8e495092e5030ccfc2719dd052948cb7e6debca79584260abd560582b855fc",
-    "SpellDuration.csv": "422876b9cca2c40fcc18346a0d914afc0001dded0ae3c450ad4505b8a6fbc765"
+    "SpellDuration.csv": "422876b9cca2c40fcc18346a0d914afc0001dded0ae3c450ad4505b8a6fbc765",
+    "SpellLevels.csv": "f7a4ee0244a9363e15a2aec0cc69525d7b1e75e11518df920608b285eedd4fc8"
   }
 }

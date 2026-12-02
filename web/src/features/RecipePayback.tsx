@@ -2,6 +2,7 @@ import { useMemo } from 'react'
 import { useNavField } from './navigation'
 import { Money } from '../components/Display'
 import { Curve } from '../components/Curve'
+import { RecipeRequirements } from '../components/RecipeRequirements'
 import { economyItem } from '../data/economyCatalog'
 import { recipePaybacks } from '../engine/craftRoutes'
 import { expectedSale, percentiles, type Recipe } from '../engine/economics'
@@ -28,7 +29,8 @@ export function RecipePayback({ recipes, items, book, s, snap, share, now, synce
         <thead><tr><th>Recipe</th><th>Unlock cost</th><th title="Quoted margin and profit at P5–P95 reagent prices">Margin per craft</th><th>Crafts to repay</th><th>Est. days</th></tr></thead>
         <tbody>{matches.map(r => <tr key={r.recipe.id} className={row === r ? 'current' : ''} onClick={() => select(r.recipe.id)}>
           <td><button className="econ-item" aria-pressed={row === r} onClick={() => select(r.recipe.id)}><span>{r.recipe.name}
-            <small>{r.recipe.profession}{!r.funded && ' · Exceeds wallet'}</small></span></button></td>
+            <small>{r.recipe.profession}{!r.funded && ' · Exceeds wallet'}</small>
+            <RecipeRequirements recipe={r.recipe} warningsOnly /></span></button></td>
           <td><Money value={r.teaching.cost}/></td>
           <td><div className="payback-margin">
             <Money value={r.profit} positive/>
@@ -40,8 +42,9 @@ export function RecipePayback({ recipes, items, book, s, snap, share, now, synce
       {!row && <p className="econ-empty" role="status">No matching unlearned recipe has an available teaching item and a positive priced craft.</p>}
     </section>
     {row && <aside className="panel econ-detail" aria-label="Recipe payback details">
-      <div className="econ-detail-head"><small>{row.recipe.profession}{row.recipe.skill !== undefined && ' · Skill ' + row.recipe.skill}</small>
+      <div className="econ-detail-head"><small>{row.recipe.profession}</small>
         <h2>{row.recipe.name}</h2><span>{row.teaching.units} × {items[row.teaching.id]?.name ?? economyItem(row.teaching.id).name}{row.teaching.held && ' · Already owned'}</span></div>
+      <RecipeRequirements recipe={row.recipe} />
       <a href={'?recipe=' + row.recipe.id + '#terminal-recipe-details'} onClick={e => {
         if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return
         e.preventDefault()

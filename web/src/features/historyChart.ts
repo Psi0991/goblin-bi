@@ -1,5 +1,20 @@
 import { day } from './historyData'
 
+export function itemPricePath(
+  history: readonly [number, number, boolean?][],
+  current: [number, number] | undefined,
+  interval: number,
+  x: (time: number) => number,
+  y: (price: number) => number,
+) {
+  const points = current ? [...history, current] : history
+  return points.map(([time, price], i) => {
+    const bucket = Math.floor(time / interval)
+    const connected = i > 0 && bucket - Math.floor(points[i - 1][0] / interval) <= 1
+    return (connected ? 'L' : 'M') + x(time) + ' ' + y(price)
+  }).join(' ')
+}
+
 // Hourly observations follow the local calendar. Daily summaries use UTC throughout.
 export function historyDays(start: number, end: number, daily: boolean) {
   const bands: { start: number; end: number; alternate: boolean }[] = []

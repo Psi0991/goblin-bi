@@ -1,4 +1,5 @@
 import game from './game.json'
+import { economyItem } from './economyCatalog'
 
 export interface Item {
   id: number
@@ -27,6 +28,7 @@ export interface Recipe {
   cooldownSeconds?: number
   cooldownGroup?: string
   skill?: number
+  learnLevel?: number
   acquisition?: string
   recipeItemIds?: number[]
   tools?: string[]
@@ -55,17 +57,18 @@ export const items: Record<number, Item> = Object.fromEntries(
   ]),
 )
 export const recipes: Recipe[] = game.recipes
-export type CatalogRecipe = Pick<Recipe, 'id' | 'name' | 'profession' | 'skill' | 'reagents' | 'cooldownGroup' | 'cooldownSeconds' | 'recipeItemIds'> & {
+export type CatalogRecipe = Pick<Recipe, 'id' | 'name' | 'profession' | 'skill' | 'learnLevel' | 'reagents' | 'cooldownGroup' | 'cooldownSeconds' | 'recipeItemIds'> & {
   reason?: string
   acquisition?: string
   outputId?: number
   outputQty?: number
+  outputRequiredLevel?: number
 }
 export const recipeBook: CatalogRecipe[] = [...recipes, ...game.catalogOnly]
   .sort((a, b) => a.name.localeCompare(b.name) || a.id - b.id)
 const referenceMaterialNames: Record<number, string> = game.materialNames
 export function materialName(id: number) {
-  return items[id]?.name ?? referenceMaterialNames[id] ?? 'Item #' + id
+  return items[id]?.name ?? referenceMaterialNames[id] ?? economyItem(id).name
 }
 export interface Harvest {
   itemId: number

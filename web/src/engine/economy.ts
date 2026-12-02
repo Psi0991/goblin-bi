@@ -28,7 +28,36 @@ export type MarketItem = ReturnType<typeof economyItem> & {
   total: number
   tiers: { price: number; units: number; cumulative: number }[]
 }
+export function listingPricePercentiles(item: MarketItem): Map<number, number> {
+  return new Map(item.tiers.map(tier => [tier.price, tier.cumulative / item.total]))
+}
+
 const groupedBooks = new WeakMap<Book, MarketItem[]>()
+export function listingTiers(lots: Listing[]) {
+  const tiers: MarketItem['tiers'] = []
+  let total = 0
+  for (const lot of lots) {
+    total += lot.quantity
+    const last = tiers.at(-1)
+    if (last?.price === lot.unitPrice) {
+      last.units += lot.quantity
+      last.cumulative = total
+    } else tiers.push({ price: lot.unitPrice, units: lot.quantity, cumulative: total })
+  }
+  return tiers
+}
+function marketItem(id: number, lots: Listing[]): MarketItem {
+  const tiers = listingTiers(lots)
+  return { id, ...economyItem(id), lots, ask: lots[0].unitPrice, total: tiers[tiers.length - 1].cumulative, tiers }
+}
+export function exactMarketId(lot: Listing) {
+  return economyId(lot) ?? (!lot.modifiedGear && !lot.bonusId ? lot.itemId : null)
+}
+export function ingredientMarketItem(book: Book, id: number, name: string) {
+  // Uncatalogued craft components can have ordinary listings. Keep modified gear and suffixes distinct.
+  const lots = book.get(id)?.filter(lot => exactMarketId(lot) === id)
+  return lots?.length ? { ...marketItem(id, lots), name } : undefined
+}
 export function economyBook(book: Book): MarketItem[] {
   const cached = groupedBooks.get(book)
   if (cached) return cached
@@ -41,19 +70,7 @@ export function economyBook(book: Book): MarketItem[] {
       if (group) group.push(lot)
       else groups.set(id, [lot])
     }
-  const items = [...groups].map(([id, lots]) => {
-    const tiers: MarketItem['tiers'] = []
-    let total = 0
-    for (const lot of lots) {
-      total += lot.quantity
-      const last = tiers.at(-1)
-      if (last?.price === lot.unitPrice) {
-        last.units += lot.quantity
-        last.cumulative = total
-      } else tiers.push({ price: lot.unitPrice, units: lot.quantity, cumulative: total })
-    }
-    return { id, ...economyItem(id), lots, ask: lots[0].unitPrice, total, tiers }
-  })
+  const items = [...groups].map(([id, lots]) => marketItem(id, lots))
   groupedBooks.set(book, items)
   return items
 }

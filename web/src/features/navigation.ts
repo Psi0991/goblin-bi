@@ -50,6 +50,9 @@ function flush() {
   pending = undefined
   const url = new URL(location.href)
   url.searchParams.delete('setup')
+  if (fields.screen === 'Economy' && fields.economyView === 'Buy' && typeof fields.economyItem === 'number')
+    url.searchParams.set('item', String(fields.economyItem))
+  else url.searchParams.delete('item')
   if (fields.screen === 'Terminal' && typeof fields.recipeSearch === 'number') {
     url.searchParams.set('recipe', String(fields.recipeSearch))
   } else {
@@ -81,6 +84,9 @@ export function updateLocation(changes: Fields, mode: 'push' | 'replace' = 'push
 export function travel(direction: -1 | 1) {
   flush()
   if (direction < 0 ? entry.index > 0 : entry.index < lastIndex) history.go(direction)
+}
+export function economyItemLocation(id: number) {
+  return { screen: 'Economy', economyView: 'Buy', economyItem: id, ingredientListingPage: null, dialog: '' }
 }
 export function dismissDialog() {
   if (entry.openedDialog) travel(-1)

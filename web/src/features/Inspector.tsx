@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { EconomyItemLink, ProductMarketLink } from '../components/EconomyItemLink'
 import {
   ArrowDownToLine,
   Check,
@@ -13,6 +14,7 @@ import {
 import type { Item } from '../data/catalog'
 import { amount, DailyDemand, dateLabel, DaysOfSupply, IconTile, Money, Numeric, pct, Tip, vendorPrice } from '../components/Display'
 import { Curve } from '../components/Curve'
+import { RecipeRequirements } from '../components/RecipeRequirements'
 import { SalePrices } from '../components/SalePrices'
 import {
   availableGold,
@@ -154,6 +156,8 @@ export function Inspector({
           <span className="meta">
             {r.outputQty} output per craft{r.craftSeconds ? ' · ' + r.craftSeconds + 's cast' : ''}
           </span>
+          <RecipeRequirements recipe={r} />
+          <ProductMarketLink outputId={r.outputId} name={item.name}/>
         </div>
       </div>
       <div className="tabs">
@@ -310,7 +314,7 @@ export function Inspector({
             {r.reagents.map((x) => (
               <div key={x.itemId} className="reagent">
                 {itemTip(x.itemId)}
-                <span>{items[x.itemId].name}</span>
+                <EconomyItemLink id={x.itemId} name={items[x.itemId].name} />
                 <b>×{x.quantity}</b>
               </div>
             ))}
@@ -401,7 +405,7 @@ export function Inspector({
               <div className="ingredient-card" key={x.itemId}>
                 <div className="reagent">
                   {itemTip(x.itemId)}
-                  <strong>{it.name}</strong>
+                  <strong><EconomyItemLink id={x.itemId} name={it.name} /></strong>
                   <b>×{x.quantity}</b>
                 </div>
                 <div className="line-item">
@@ -556,7 +560,7 @@ export function Inspector({
             <div className="shopping-item" key={x.itemId}>
               <div className="reagent">
                 {itemTip(x.itemId)}
-                <strong>{items[x.itemId].name}</strong>
+                <strong><EconomyItemLink id={x.itemId} name={items[x.itemId].name} /></strong>
                 <b>Buy {x.missing}</b>
               </div>
               <small>

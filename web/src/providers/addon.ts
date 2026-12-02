@@ -36,8 +36,10 @@ export function parseAddonSave(source: string) {
     reagents: Object.values(entries(r.reagents, m => ({ itemId: integer(m.id, 1), quantity: integer(m.quantity, 1) }))),
   }))
   const known = new Set(Object.keys(schematics).map(Number))
+  const learnLevels: Record<number, number> = {}
   const professions = entries(data.professions ?? {}, r => {
     for (const [id, learned] of Object.entries(table(r.known))) if (learned === true) known.add(integer(Number(id), 1))
+    for (const [id, level] of Object.entries(table(r.learnLevels ?? {}))) learnLevels[integer(Number(id), 1)] = integer(level, 1)
     return { name: label(r.name), skill: optional(r.skill) }
   })
   const bank = entries(data.bank, r => ({ count: integer(r.count), at: optionalTime(r.at) }))
@@ -51,7 +53,8 @@ export function parseAddonSave(source: string) {
     bags: integer(r.bags), bank: integer(r.bank), altBags: integer(r.altBags), altBank: integer(r.altBank),
     auctions: optional(r.auctions), transit: optional(r.transit),
   })) : undefined
-  return { schematics, known: [...known], professions, bank, vendors, books, inventory, names: table(data.itemNames ?? {}),
+  return { schematics, known: [...known], professions, learnLevels, bank, vendors, books, inventory, names: table(data.itemNames ?? {}),
+    characterLevel: data.characterLevel == null ? null : integer(data.characterLevel, 1),
     capital: inventory ? integer(data.capital) : optional(data.capital), savedAt: inventory ? timestamp(data.savedAt) : undefined,
     fee: optional(data.fee), raw: data }
 }
@@ -70,7 +73,7 @@ export function characterSettings(base: Settings, save: AddonSave, now: number):
   }
   const bankStock = Object.values(save.bank).filter(h => h.count > 0)
   const at = bankStock.reduce((oldest, h) => Math.min(oldest, h.at ?? 0), Infinity)
-  return { ...base, capital: save.capital ?? base.capital, known: save.known, inventory,
+  return { ...base, characterLevel: save.characterLevel, capital: save.capital ?? base.capital, known: save.known, inventory,
     cooldowns: { ...base.cooldowns, ...observedCooldowns(save, now) },
     bankAsOf: at && Number.isFinite(at) ? new Date(at * 1000).toISOString() : null }
 }

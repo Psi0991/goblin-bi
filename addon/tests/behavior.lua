@@ -141,11 +141,15 @@ C_TradeSkillUI={
     GetRecipeCooldown=function() return 3600,false,0,1 end,
 }
 loadModule("Profession")
+C_Spell = {GetSpellLevelLearned=function(id) return id==11 and 24 or 0 end}
+UnitLevel = function(unit) assert(unit=="player"); return 18 end
 G.captureProfession()
+assert(G.db.professions[171].learnLevels[11]==24 and not G.db.professions[171].learnLevels[10])
 assert(G.db.recipes[10].quantity==2 and G.db.recipes[10].readyAt==5301)
 assert(not G.db.recipes[11] and not G.db.recipes[12])
 G.db.includeAlts=false
 local exportData=G.planningJSON()
+assert(exportData:find('"characterLevel":18',1,true))
 assert(exportData:find('"known":[10]',1,true) and exportData:find('"bankAsOf":null',1,true))
 assert(exportData:find('"2":{"bags":5,"bank":0,"alts":0,"auctions":0}',1,true))
 G.db.recipes={}
@@ -173,6 +177,9 @@ gold=0
 onEvent(nil, "PLAYER_LOGIN")
 gold=49961
 onEvent(nil, "PLAYER_ENTERING_WORLD")
+assert(G.db.characterLevel==18 and registered.PLAYER_LEVEL_UP)
+onEvent(nil, "PLAYER_LEVEL_UP",19)
+assert(G.db.characterLevel==19)
 G.captureDesktopInventory()
 assert(G.db.syncVersion==1 and G.db.savedAt==clock and G.db.capital==gold)
 assert(G.db.inventory[99].bags==bags and G.db.itemNames[99]=="Item 99")
@@ -182,6 +189,7 @@ gold=40123
 onEvent(nil, "PLAYER_MONEY")
 gold=0
 onEvent(nil, "PLAYER_LOGOUT")
+assert(G.db.characterLevel==19)
 assert(G.db.capital==40123, "logout must preserve the last observed wallet")
 onEvent(nil, "PLAYER_LOGIN")
 assert(G.db.capital==0, "a character can log in with an empty wallet")

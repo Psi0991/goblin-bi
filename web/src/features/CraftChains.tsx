@@ -1,5 +1,6 @@
 import { useMemo } from 'react'
 import { useNavField } from './navigation'
+import { EconomyItemLink } from '../components/EconomyItemLink'
 import { Money, Numeric } from '../components/Display'
 import { craftRoutes } from '../engine/craftRoutes'
 import type { Book, Item, Recipe, Settings } from '../engine/economics'
@@ -57,7 +58,7 @@ export function CraftChains({ recipes, items, book, s, snap }: CraftInputs) {
         <span>{row.exit.count * row.exit.recipe.outputQty} {row.exit.count * row.exit.recipe.outputQty === 1 ? 'unit' : 'units'} to sell · {row.seconds == null ? 'Unknown cast time' : row.seconds + 's of casting'}</span></div>
       <ol>{row.steps.map(v => <li key={v.recipe.id}>Craft {v.count} × {v.recipe.name}{!s.known.includes(v.recipe.id) && ' · Learning unconfirmed'}</li>)}</ol>
       <dl className="econ-facts">
-        {row.shopping.map(p => <div key={p.itemId}><dt>{items[p.itemId]?.name ?? p.itemId} × {p.need}
+        {row.shopping.map(p => <div key={p.itemId}><dt><EconomyItemLink id={p.itemId} name={items[p.itemId]?.name}/> × {p.need}
           <small>{p.need - p.missing} owned · {p.purchase?.quantity ?? '—'} to buy</small></dt><dd><Money value={p.purchase?.cost}/></dd></div>)}
         <div><dt>Owned material value</dt><dd><Money value={row.ownedValue}/></dd></div>
         <div><dt>Profit after fees and materials</dt><dd><Money value={row.profit} positive/></dd></div>

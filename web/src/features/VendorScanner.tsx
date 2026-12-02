@@ -4,6 +4,7 @@ import { IconTile, Money } from '../components/Display'
 import { availableGold, batchMaterials, type Book, type Item, type Recipe, type Settings } from '../engine/economics'
 import { vendorBatches } from '../engine/vendor'
 import { useNavField } from './navigation'
+import { EconomyItemLink } from '../components/EconomyItemLink'
 import { Check } from './Controls'
 
 function craftTime(seconds: number) {
@@ -57,7 +58,7 @@ function VendorDetail({ row, book, items, s }: Pick<Props, 'book' | 'items' | 's
           const purchase = part.purchase!
           const vendorUnits = purchase.takes.reduce((n, take) => n + (take.auctionId === null ? take.quantity : 0), 0)
           return <tr key={part.itemId}>
-            <th scope="row">{items[part.itemId]?.name ?? part.itemId} × {part.need}</th>
+            <th scope="row"><EconomyItemLink id={part.itemId} name={items[part.itemId]?.name}/> × {part.need}</th>
             <td>{part.need - part.missing}</td><td>{purchase.quantity - vendorUnits}</td><td>{vendorUnits}</td>
             <td><Money value={purchase.cost} /></td>
           </tr>
