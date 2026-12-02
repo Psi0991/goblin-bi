@@ -55,7 +55,7 @@ dispatcher:SetScript("OnEvent", function(_, event, first, second)
         end
         G.db.maxBatch = math.max(1, math.min(500, math.floor(G.db.maxBatch)))
         G.restoreBooks()
-        G.watchExternalQuotes()
+        G.watchAuctionPurchases()
         SLASH_GOBLINBI1 = "/goblinbi"
         SlashCmdList.GOBLINBI = function(args)
             local action = strtrim(args or "")

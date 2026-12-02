@@ -3,7 +3,38 @@ local AH = C_AuctionHouse
 local operation, calling = nil, false
 local refreshRun
 local pendingPurchase
-local awaitingReceipts = {}
+local purchaseOrders = {}
+local receiptWait = 15
+local lateReceiptWindow = 120
+
+local function pruneOrders()
+    local now = GetTime()
+    for i = #purchaseOrders, 1, -1 do
+        local expires = purchaseOrders[i].expires
+        if expires and now >= expires then table.remove(purchaseOrders, i) end
+    end
+end
+
+local function rememberPurchase(order)
+    pruneOrders()
+    order.houseFee = G.db.feeDetected ~= false and G.db.fee or nil
+    order.sent = GetTime()
+    G.reconcileBags()
+    local stock = G.stock(order.id)
+    order.delivery = { expected = stock.bags + stock.transit }
+    for _, earlier in ipairs(purchaseOrders) do
+        if order.auctionID and earlier.auctionID == order.auctionID then return earlier end
+        if order.commodity and earlier.commodity and order.sent - earlier.sent >= lateReceiptWindow then
+            -- A later itemized receipt can still settle this order without blocking new anonymous receipts.
+            earlier.needsItemReceipt = true
+        end
+        if not earlier.creditedBy and earlier.id == order.id then
+            order.delivery = earlier.delivery
+        end
+    end
+    purchaseOrders[#purchaseOrders + 1] = order
+    return order
+end
 
 -- Blackwater auctioneers in Gadgetzan, Everlook and Booty Bay.
 local blackwaterNPCs = {[8661]=true, [9857]=true, [9858]=true, [15677]=true, [15681]=true}
@@ -64,24 +95,45 @@ function G.stopQuote(message)
     if message then status(message) end
 end
 
--- An outside request takes ownership of the client's one shared commodity quote.
-function G.watchExternalQuotes()
+local function observeBuyout(auctionID, amount)
+    local buy = AuctionHouseFrame and AuctionHouseFrame.ItemBuyFrame
+    local row = buy and buy.ItemList and buy.ItemList:GetSelectedEntry()
+    if not row or row.auctionID ~= auctionID then
+        local info = AH.GetAuctionInfoByID(auctionID)
+        if not info or not info.itemKey or info.buyoutAmount ~= amount then return end
+        -- AuctionInfo identifies the item, but the search row carries the whole lot's quantity.
+        row = nil
+        for i = 1, AH.GetNumItemSearchResults(info.itemKey) do
+            local entry = AH.GetItemSearchResultInfo(info.itemKey, i)
+            if entry and entry.auctionID == auctionID then row = entry; break end
+        end
+    end
+    if row and row.itemKey and row.buyoutAmount == amount and amount > 0 and row.quantity and row.quantity > 0 then
+        rememberPurchase({id=row.itemKey.itemID, units=row.quantity, auctionID=auctionID})
+    end
+end
+
+function G.watchAuctionPurchases()
     if not AH or not hooksecurefunc then return end
     for _, name in ipairs({"StartCommoditiesPurchase", "CancelCommoditiesPurchase", "ConfirmCommoditiesPurchase"}) do
         if AH[name] then
-            hooksecurefunc(AH, name, function()
-                if not calling and name == "ConfirmCommoditiesPurchase" then
-                    for _, order in ipairs(awaitingReceipts) do
-                        if order.commodity then order.needsItemReceipt = true end
-                    end
+            hooksecurefunc(AH, name, function(id, units)
+                if calling then return end
+                if name == "ConfirmCommoditiesPurchase" and G.ahOpen and id and units and units > 0 then
+                    rememberPurchase({id=id, units=units, commodity=true})
                 end
-                if not calling and operation and operation.commodity
+                if operation and operation.commodity
                     and (operation.phase == "quoting" or operation.phase == "confirm") then
                     operation = nil
                     status("Another auction window changed the quote. Search again.")
                 end
             end)
         end
+    end
+    if AH.PlaceBid then
+        hooksecurefunc(AH, "PlaceBid", function(auctionID, amount)
+            if G.ahOpen and not calling then observeBuyout(auctionID, amount) end
+        end)
     end
 end
 
@@ -160,6 +212,19 @@ local function fillReagentQuantity(op)
     if current ~= op.initialQuantity and not (op.initialQuantity == 0 and current == 1) then
         return G.stopQuote("Using your auction quantity for " .. op.name .. ".")
     end
+    pruneOrders()
+    for _, order in ipairs(purchaseOrders) do
+        if order.id == op.id and not order.creditedBy and op.browseAt < order.sent + receiptWait then
+            if GetTime() - order.sent >= receiptWait then
+                return G.stopQuote("Still waiting for the " .. op.name .. " purchase receipt. Check your mail before buying more.")
+            end
+            if not op.waitingForReceipt then
+                op.waitingForReceipt = true
+                status("Waiting for the " .. op.name .. " purchase receipt before filling the quantity.")
+            end
+            return
+        end
+    end
     local missing = op.getQuantity(op.id)
     if missing == nil then return G.stopQuote("The selected batch changed.") end
     local quantity = AuctionHouseUtil.AggregateSearchResultsByQuantity(op.id, missing)
@@ -234,7 +299,7 @@ end
 function G.browseItem(id, getQuantity)
     if not id or not G.ahOpen then return end
     G.stopQuote()
-    queueSearch({id=id, wanted=0, browse=true, getQuantity=getQuantity})
+    queueSearch({id=id, wanted=0, browse=true, getQuantity=getQuantity, browseAt=GetTime()})
 end
 
 function G.searchItem(id, missing)
@@ -394,28 +459,20 @@ local function updateAfterPurchase(order, message)
 end
 
 local function submitPurchase(op)
-    op.houseFee = G.db.feeDetected ~= false and G.db.fee or nil
-    G.reconcileBags()
-    local stock = G.stock(op.id)
-    op.delivery = { expected = stock.bags + stock.transit }
-    for _, order in ipairs(awaitingReceipts) do
-        -- Overlapping orders for one item share the same bag baseline, even if receipts arrive out of order.
-        if order.id == op.id then op.delivery = order.delivery; break end
-    end
-    op.phase = "submitted"
-    pendingPurchase, operation = op, nil
-    awaitingReceipts[#awaitingReceipts + 1] = op
-    C_Timer.After(15, function()
-        if pendingPurchase ~= op then return end
+    local order = rememberPurchase(op)
+    order.phase = "submitted"
+    pendingPurchase, operation = order, nil
+    C_Timer.After(receiptWait, function()
+        if pendingPurchase ~= order then return end
         pendingPurchase = nil
         updateAfterPurchase(op, "No receipt for " .. G.itemName(op.id) .. ". Check your mail before buying it again.")
     end)
+    calling = true
     if op.commodity then
-        calling = true
         AH.ConfirmCommoditiesPurchase(op.id, op.units)
-        calling = false
     else AH.PlaceBid(op.auctionID, op.total) end
-    if pendingPurchase == op then
+    calling = false
+    if pendingPurchase == order then
         status("Submitted " .. op.units .. " × " .. G.itemName(op.id) .. ". You can search for the next reagent.")
     end
 end
@@ -451,25 +508,29 @@ function G.clickQuote()
 end
 
 local function takeReceipt(event, first, second)
-    local anonymous = event == "COMMODITY_PURCHASE_SUCCEEDED" or event == "COMMODITY_PURCHASE_FAILED"
+    local failed = event == "COMMODITY_PURCHASE_FAILED"
+    local anonymous = event == "COMMODITY_PURCHASE_SUCCEEDED" or failed
     if not anonymous and event ~= "COMMODITY_PURCHASED" and event ~= "AUCTION_HOUSE_PURCHASE_COMPLETED" then return end
-    local index
-    for i, order in ipairs(awaitingReceipts) do
-        if anonymous and order.commodity then
-            -- A success without an item ID is attributable only when there's one possible order.
-            if index or order.needsItemReceipt then return end
-            index = i
-        elseif (event == "COMMODITY_PURCHASED" and order.commodity and first == order.id and second == order.units)
+    pruneOrders()
+    local index, ambiguous
+    for i, order in ipairs(purchaseOrders) do
+        if (anonymous and order.commodity and not order.needsItemReceipt)
+            or (event == "COMMODITY_PURCHASED" and order.commodity and first == order.id and second == order.units)
             or (event == "AUCTION_HOUSE_PURCHASE_COMPLETED" and not order.commodity and first == order.auctionID) then
-            index = i
-            break
+            if order.creditedBy then
+                -- Both forms of commodity success can arrive, even after the next purchase was submitted.
+                if not failed and event ~= order.creditedBy then table.remove(purchaseOrders, i); return end
+            elseif not index then index = i
+            elseif anonymous then ambiguous = true end
         end
     end
-    if index then
-        local order = table.remove(awaitingReceipts, index)
-        if pendingPurchase == order then pendingPurchase = nil end
-        return order
-    end
+    if not index or ambiguous then return end
+    local order = purchaseOrders[index]
+    if order.commodity and not failed then
+        order.creditedBy, order.expires = event, GetTime() + receiptWait
+    else table.remove(purchaseOrders, index) end
+    if pendingPurchase == order then pendingPurchase = nil end
+    return order
 end
 
 function G.auctionEvent(event, first, second)

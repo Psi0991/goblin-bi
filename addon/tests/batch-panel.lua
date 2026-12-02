@@ -41,6 +41,19 @@ local deferred
 C_Timer.After=function(_, callback) deferred=callback end
 SlashCmdList={}
 GoblinBICharacter={recipes={},vendors={},bank={},unitCap=0,slippage=0}
+-- Fresh client session with the same secure post-hooks the native AH invokes.
+local postHooks={}
+hooksecurefunc=function(api, name, callback)
+    assert(api==C_AuctionHouse and not postHooks[name])
+    postHooks[name]=callback
+end
+local function auctionStub(name, body)
+    C_AuctionHouse[name]=function(...)
+        body(...)
+        postHooks[name](...)
+    end
+end
+assert(loadfile(folder.."AuctionHouse.lua"))("GoblinBI",G)
 assert(loadfile(folder.."Core.lua"))("GoblinBI",G)
 onEvent(nil,"ADDON_LOADED","GoblinBI")
 assert(G.db.autoBatch and G.db.maxBatch==100)
@@ -141,10 +154,10 @@ assert(not panel.confirm.enabled and panel.offer.text:find("19s 00c total",1,tru
 -- The Forever success notification can arrive while the next search is in flight.
 gold=53343
 local purchases=0
-C_AuctionHouse.ConfirmCommoditiesPurchase=function(id, units)
+auctionStub("ConfirmCommoditiesPurchase",function(id, units)
     assert(id==765 and units==100)
     purchases=purchases+1
-end
+end)
 G.refresh()
 panel.confirm.scripts.OnClick()
 assert(purchases==1 and panel.confirm.text=="Purchase submitted" and not panel.confirm.enabled)
@@ -430,12 +443,26 @@ local function openAndLoad(row)
 end
 local retry=openAndLoad(reagentRow)
 assert(#fills==0)
-G.receivedPurchase(2449,1) -- a receipt arrives while the native panel is loading
+auctionStub("StartCommoditiesPurchase",function() end)
+auctionStub("CancelCommoditiesPurchase",function() end)
+auctionStub("ConfirmCommoditiesPurchase",function() end)
+C_AuctionHouse.StartCommoditiesPurchase(2449,9)
+C_AuctionHouse.CancelCommoditiesPurchase()
+assert(G.stock(2449).transit==2)
 retry()
-assert(nativeQuantity==8 and nativeQuantity==reagentRow.mat.missing)
+assert(nativeQuantity==9 and #fills==1)
+C_AuctionHouse.StartCommoditiesPurchase(2449,1)
+C_AuctionHouse.ConfirmCommoditiesPurchase(2449,1) -- the player changed the prefilled amount
+retry=openAndLoad(reagentRow) -- reopen the reagent before its purchase has been acknowledged
+retry()
+assert(#fills==1 and G.stock(2449).transit==2)
+onEvent(nil,"COMMODITY_PURCHASE_SUCCEEDED")
+onEvent(nil,"COMMODITY_PURCHASED",2449,1)
+retry()
+assert(G.stock(2449).transit==3 and nativeQuantity==8 and nativeQuantity==reagentRow.mat.missing)
 nativeQuantity=4
 retry()
-assert(nativeQuantity==4 and #fills==1)
+assert(nativeQuantity==4 and #fills==2)
 
 G.db.autoBatch,G.db.maxBatch=true,5
 gold=100
@@ -445,27 +472,72 @@ available,pagesLoaded=1,false
 retry=openAndLoad(reagentRow)
 retry()
 retry()
-assert(pageRequests==1 and #fills==1)
+assert(pageRequests==1 and #fills==2)
 pagesLoaded=true
 retry()
-assert(nativeQuantity==1 and fills[2]==1 and panel.note.text:find("Only 1 available",1,true))
+assert(nativeQuantity==1 and fills[3]==1 and panel.note.text:find("Only 1 available",1,true))
 bagCount=20
 G.refresh()
 assert(reagentRow.mat.missing==0)
 retry=openAndLoad(reagentRow)
 retry()
-assert(nativeQuantity==0 and fills[3]==0)
+assert(nativeQuantity==0 and fills[4]==0)
 
 retry=openAndLoad(reagentRow)
 nativeQuantity=7 -- the player edits the quantity before the delayed prefill
 retry()
-assert(nativeQuantity==7 and #fills==3)
+assert(nativeQuantity==7 and #fills==4)
 retry=openAndLoad(reagentRow)
 openAndLoad(recipeRow)() -- a product click takes precedence; products keep the native default
 retry()
-assert(listingID==82 and nativeQuantity==1 and #fills==3)
+assert(listingID==82 and nativeQuantity==1 and #fills==4)
 G.db.recipes[81].reagents={{id=83,quantity=1}}
 itemNames[83]="Whole lot"
 G.refresh()
 openAndLoad(reagentRow)()
-assert(displayMode=="ItemBuy" and #fills==3 and purchases==1 and firmRequests==1)
+assert(displayMode=="ItemBuy" and #fills==4 and purchases==1 and firmRequests==1)
+
+-- The native Buyout and Bid buttons share PlaceBid. Only the confirmed full-price lot goes in Mail.
+local lot={auctionID=187,itemKey={itemID=83},buyoutAmount=100,quantity=7}
+AuctionHouseFrame.ItemBuyFrame={ItemList={GetSelectedEntry=function() return lot end}}
+C_AuctionHouse.GetAuctionInfoByID=function() return nil end
+auctionStub("PlaceBid",function() end)
+C_AuctionHouse.PlaceBid(187,50)
+onEvent(nil,"AUCTION_HOUSE_PURCHASE_COMPLETED",187)
+assert(G.stock(83).transit==0)
+C_AuctionHouse.PlaceBid(187,100)
+C_AuctionHouse.PlaceBid(187,100) -- one auction ID can be won only once
+lot=nil -- the listing can disappear before its receipt, or the player can select another item
+onEvent(nil,"AUCTION_HOUSE_PURCHASE_COMPLETED",186)
+assert(G.stock(83).transit==0)
+onEvent(nil,"AUCTION_HOUSE_PURCHASE_COMPLETED",187)
+onEvent(nil,"AUCTION_HOUSE_PURCHASE_COMPLETED",187)
+assert(G.stock(83).transit==7)
+-- The cached search row also supplies an exact lot size if the selection changed at confirmation.
+C_AuctionHouse.GetAuctionInfoByID=function() return {itemKey={itemID=83},buyoutAmount=60} end
+C_AuctionHouse.GetNumItemSearchResults=function() return 1 end
+C_AuctionHouse.GetItemSearchResultInfo=function() return {auctionID=188,itemKey={itemID=83},buyoutAmount=60,quantity=3} end
+C_AuctionHouse.PlaceBid(188,60)
+onEvent(nil,"AUCTION_HOUSE_PURCHASE_COMPLETED",188)
+assert(G.stock(83).transit==10)
+
+-- A late second notification for the previous purchase must not settle a new identical submission.
+C_AuctionHouse.ConfirmCommoditiesPurchase(701,4)
+onEvent(nil,"COMMODITY_PURCHASED",701,4)
+C_AuctionHouse.ConfirmCommoditiesPurchase(701,4)
+onEvent(nil,"COMMODITY_PURCHASE_SUCCEEDED")
+assert(G.stock(701).transit==4)
+onEvent(nil,"COMMODITY_PURCHASE_FAILED")
+assert(G.stock(701).transit==4)
+C_AuctionHouse.ConfirmCommoditiesPurchase(701,4)
+onEvent(nil,"COMMODITY_PURCHASE_SUCCEEDED")
+C_AuctionHouse.ConfirmCommoditiesPurchase(701,4)
+onEvent(nil,"COMMODITY_PURCHASED",701,4)
+assert(G.stock(701).transit==8)
+onEvent(nil,"COMMODITY_PURCHASED",701,4)
+assert(G.stock(701).transit==12)
+G.captureDesktopInventory()
+assert(G.db.inventory[701].transit==12)
+C_Item.GetItemCount=function(id) return id==701 and 12 or 0 end
+onEvent(nil,"BAG_UPDATE_DELAYED")
+assert(G.stock(701).bags==12 and G.stock(701).transit==0)

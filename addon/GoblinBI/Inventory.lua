@@ -76,6 +76,7 @@ local function trackedItems()
         for _, mat in ipairs(r.reagents) do tracked[mat.id] = true end
     end
     for id in pairs(G.db.bank) do tracked[id] = true end
+    for id in pairs(transit) do tracked[id] = true end
     for id in pairs(G.db.ownedAuctions or {}) do tracked[id] = true end
     for bag = 0, NUM_TOTAL_EQUIPPED_BAG_SLOTS or NUM_BAG_SLOTS or 4 do contents(tracked, bag) end
     return tracked
