@@ -20,6 +20,7 @@ export interface MarketSnapshot extends MarketSelection {
   listingTimes?: { auctions: string | null; commodities: string | null }
   listings: MarketListing[]
   demand?: Record<string, number>
+  demandHours?: Record<string, number>
   demandSource?: string
   demandAsOf?: string
 }
@@ -172,6 +173,15 @@ export function validateSnapshot(input: unknown): MarketSnapshot {
     }
     snapshot.demandSource = input.demandSource
     snapshot.demandAsOf = asOf
+  }
+  if (input.demandHours !== undefined) {
+    if (!isRecord(input.demandHours) || !snapshot.demand) throw new Error('Invalid demand coverage.')
+    snapshot.demandHours = {}
+    for (const [id, hours] of Object.entries(input.demandHours)) {
+      if (!Object.hasOwn(snapshot.demand, id) || !isPositiveInteger(hours) || hours > 24)
+        throw new Error('Invalid demand coverage.')
+      snapshot.demandHours[id] = hours
+    }
   }
   return snapshot
 }

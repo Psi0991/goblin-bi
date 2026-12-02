@@ -3,7 +3,7 @@ import { ChevronLeft, ChevronRight, Search } from 'lucide-react'
 import type { Harvest } from '../data/catalog'
 import { netRevenue, type Book } from '../engine/economics'
 import type { MarketSnapshot } from '../providers/snapshot'
-import { DaysOfSupply, IconTile, Money, Numeric, Tip } from '../components/Display'
+import { DailyDemand, DaysOfSupply, IconTile, Money, Numeric, Tip } from '../components/Display'
 import { SalePrices, saleCurveDescription } from '../components/SalePrices'
 import { harvestRows, type HarvestSort } from './harvestMarket'
 
@@ -89,7 +89,7 @@ export function HarvestTable({ profession, entries, book, snapshot, feeBps, dema
             <ul>{row.sources.slice(1).map(s => <li key={s.name}>{sourceLabel(s)}</li>)}</ul>
           </details>}</td>
           <td>{snapshot ? row.listed.toLocaleString() : '—'}</td>
-          <td>{row.demand === undefined ? 'Unknown' : row.demand.toLocaleString() + (demandStale ? ' (stale)' : '')}</td>
+          <td><DailyDemand units={row.demand} hours={snapshot?.demandHours?.[row.item.id]} asOf={snapshot?.demandAsOf} stale={demandStale} /></td>
           <td><DaysOfSupply supply={row} stale={demandStale} /></td>
         </tr>)}</tbody>
     </table></div>

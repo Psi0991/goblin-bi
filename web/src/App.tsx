@@ -49,7 +49,7 @@ import {
 } from './engine/economics'
 import { allocate } from './engine/portfolio'
 import { download, parseConfig, readSettings } from './config'
-import { dateLabel, DaysOfSupply, IconTile, Modal, Money, Numeric, pct, Percentiles, Tip, WalletBalance } from './components/Display'
+import { DailyDemand, dateLabel, DaysOfSupply, IconTile, Modal, Money, Numeric, pct, Percentiles, Tip, WalletBalance } from './components/Display'
 import { Curve } from './components/Curve'
 import { SalePrices } from './components/SalePrices'
 import {
@@ -375,11 +375,7 @@ function App() {
     if (key === 'roi')
       return <span className={val === null ? 'unknown' : val < 0 ? 'negative' : 'positive'}>{pct(val)}</span>
     if (key === 'demand')
-      return val == null ? <span className="unknown">Unknown</span> : (
-        <span title={'Estimated house-wide sales in 24 hours, observed ' + dateLabel(snap?.demandAsOf ?? null)}>
-          {val.toLocaleString()}{demandStale ? ' (stale)' : ''}
-        </span>
-      )
+      return <DailyDemand units={row.supply.demand} hours={snap?.demandHours?.[row.r.outputId]} asOf={snap?.demandAsOf} stale={demandStale} />
     if (['affordable', 'owned', 'crafts'].includes(key)) return val ?? <span className="unknown">—</span>
     if (key === 'cooldown')
       return val ? (

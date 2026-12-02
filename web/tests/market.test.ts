@@ -212,7 +212,7 @@ test('rate limits carry Retry-After and prevent immediate retries', async () => 
   assert.equal((await handler(url)).status, 429)
   assert.equal(attempts, 1)
 })
-test('demand keeps zero distinct from unknown, validates house, age and complete observation window', () => {
+test('daily demand scales each item by its measured hours and preserves zero versus unknown', () => {
   const t = Date.parse(goodsTime),
     key = 'us-2-111'
   const scan = {
@@ -222,11 +222,22 @@ test('demand keeps zero distinct from unknown, validates house, age and complete
     items: [
       { id: 1, o: [24, 0] },
       { id: 2, o: [24, 19] },
-      { id: 3, o: [17, 5] },
+      { id: 3, o: [21, 31] },
       { id: 4, o: [24, null] },
+      { id: 5, o: [21, 0] },
+      { id: 6, o: [0, 0] },
+      { id: 7, o: [25, 100] },
+      { id: 8, o: [null, 10] },
+      { id: 9, o: [1, -1] },
     ],
   }
-  assert.deepEqual(readDemand(scan, key, t).demand, { 1: 0, 2: 19 })
+  const observation = readDemand(scan, key, t)
+  assert.deepEqual(observation.demand, { 1: 0, 2: 19, 3: 35, 5: 0 })
+  assert.deepEqual(observation.demandHours, { 1: 24, 2: 24, 3: 21, 5: 21 })
+  const imported = parseSnapshot(JSON.stringify({ ...snapshot, ...observation }))
+  assert.deepEqual(imported.demandHours, observation.demandHours)
+  for (const demandHours of [{ 3: 25 }, { 3: 0 }, { 4: 12 }])
+    assert.throws(() => validateSnapshot({ ...snapshot, ...observation, demandHours }))
   assert.deepEqual(readDemand(scan, 'eu-2-111', t), {})
   assert.deepEqual(readDemand(scan, key, t + 20_000_000), {})
 })

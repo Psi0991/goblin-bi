@@ -11,7 +11,7 @@ import {
   Timer,
 } from 'lucide-react'
 import type { Item } from '../data/catalog'
-import { amount, dateLabel, DaysOfSupply, IconTile, Money, Numeric, pct, Tip, vendorPrice } from '../components/Display'
+import { amount, DailyDemand, dateLabel, DaysOfSupply, IconTile, Money, Numeric, pct, Tip, vendorPrice } from '../components/Display'
 import { Curve } from '../components/Curve'
 import { SalePrices } from '../components/SalePrices'
 import {
@@ -81,6 +81,7 @@ export function Inspector({
   const detail = useMemo(() => batch(r, items, book, s, count), [r, items, book, s, count])
   const rows = book.get(r.outputId) ?? []
   const { listed, demand } = supply
+  const demandHours = snapshot.demandHours?.[r.outputId]
   const from = rows
     .filter((x) => sc.sale !== null && x.unitPrice < sc.sale)
     .reduce((v, x) => v + x.quantity, 0)
@@ -187,8 +188,8 @@ export function Inspector({
           <div className="inspect-block">
             <div className="section-head"><h3>Market demand</h3><span className="meta">Selected house</span></div>
             <div className="line-item">
-              <span>Estimated units sold in 24 hours</span>
-              <strong>{demand?.toLocaleString() ?? 'Unknown'}</strong>
+              <span>Estimated units sold per day</span>
+              <strong><DailyDemand units={demand} hours={demandHours} asOf={snapshot.demandAsOf} stale={demandStale} /></strong>
             </div>
             <div className="line-item">
               <span>Units currently listed</span><span>{listed.toLocaleString()}</span>
@@ -205,9 +206,10 @@ export function Inspector({
                 {' estimates house-wide sales from changes in listings. '}
               </> : <>{snapshot.demandSource}. </>}
               Observed {dateLabel(snapshot.demandAsOf ?? null)}.
+              {demandHours !== undefined && demandHours < 24 && ' The daily rate projects ' + demandHours + ' measured hours to a full day.'}
               {demandStale && ' This estimate is stale and excluded from the batch limit.'}
             </p> : <p className="hint">
-              {snapshot.source === 'blizzard' ? 'No complete 24-hour estimate is available for this item at this house.' : 'This snapshot has no sales estimate for this item.'}
+              {snapshot.source === 'blizzard' ? 'No recent sales estimate is available for this item at this house.' : 'This snapshot has no sales estimate for this item.'}
             </p>}
             {withinBudget && <><Toggle checked={s.useDemand} onChange={(value) => set((old) => ({ ...old, useDemand: value }))}>
               Cap batches at one day of estimated sales

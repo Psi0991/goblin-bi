@@ -46,6 +46,16 @@ export function Money({ value, positive = false }: { value: number | null | unde
 }
 export const pct = (n: number | null | undefined) =>
   n == null ? '—' : (n * 100).toLocaleString(undefined, { maximumFractionDigits: 1 }) + '%'
+export function DailyDemand({ units, hours, asOf, stale }: {
+  units?: number; hours?: number; asOf?: string; stale: boolean
+}) {
+  if (units === undefined) return <span className="unknown">Unknown</span>
+  const projected = hours !== undefined && hours < 24
+  const description = projected ? 'Daily rate projected from ' + hours + ' of 24 measured hours' : 'Estimated units sold per day'
+  return <span title={description + (asOf ? ' · Observed ' + dateLabel(asOf) : '')}>
+    {projected ? '≈' : ''}{units.toLocaleString()}{stale ? ' (stale)' : ''}
+  </span>
+}
 export function DaysOfSupply({ supply, stale }: { supply: MarketSupply; stale: boolean }) {
   const { listed, demand, days } = supply
   if (demand === undefined) return <span className="unknown" title="Daily sales estimate unavailable">Unknown</span>

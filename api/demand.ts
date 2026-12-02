@@ -1,7 +1,7 @@
 import { isPositiveInteger, isRecord } from '../web/src/providers/snapshot'
 import type { MarketSelection, MarketSnapshot } from '../web/src/providers/snapshot'
 
-type Demand = Pick<MarketSnapshot, 'demand' | 'demandAsOf' | 'demandSource'>
+type Demand = Pick<MarketSnapshot, 'demand' | 'demandHours' | 'demandAsOf' | 'demandSource'>
 const HOUR = 3_600_000
 export function readDemand(data: unknown, key: string, now: number): Demand {
   if (
@@ -19,15 +19,22 @@ export function readDemand(data: unknown, key: string, now: number): Demand {
     hours = data.f.indexOf('flowHours')
   if (volume < 0 || hours < 0) return {}
   const demand: Record<number, number> = {}
+  const demandHours: Record<number, number> = {}
   for (const row of data.items) {
-    if (!isRecord(row) || !isPositiveInteger(row.id) || !Array.isArray(row.o) || row.o[hours] !== 24) continue
+    if (!isRecord(row) || !isPositiveInteger(row.id) || !Array.isArray(row.o)) continue
+    const covered: unknown = row.o[hours]
     const sold: unknown = row.o[volume]
-    if (typeof sold === 'number' && Number.isSafeInteger(sold) && sold >= 0) demand[row.id] = sold
+    if (!isPositiveInteger(covered) || covered > 24 || typeof sold !== 'number' || !Number.isSafeInteger(sold) || sold < 0) continue
+    const daily = covered === 24 ? sold : Math.round(sold * 24 / covered)
+    if (!Number.isSafeInteger(daily)) continue
+    demand[row.id] = daily
+    demandHours[row.id] = covered
   }
   return {
     demand,
+    demandHours,
     demandAsOf: new Date(data.t).toISOString(),
-    demandSource: 'Auction House (auctionhouse.tk.gg), inferred units over 24 hours',
+    demandSource: 'Auction House (auctionhouse.tk.gg), inferred sales per measured hour scaled to 24 hours',
   }
 }
 
