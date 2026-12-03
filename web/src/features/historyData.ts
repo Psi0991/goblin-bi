@@ -279,8 +279,8 @@ export function recipeHistory(
   }
 }
 
-export function profitBridge(previous: HistoryPoint, current: Scenario, feeBps: number, outputQty: number) {
-  if (previous.profit.value === null || previous.sale.value === null || current.net === null || current.sale === null ||
+export function profitBridge(previous: HistoryPoint, current: Scenario, feeBps: number) {
+  if (previous.profit.value === null || previous.sale.value === null || current.net === null ||
       current.profit === null || previous.inputs.length !== current.prices.length) return null
   const outputChange = current.net - netRevenue(previous.sale.value, feeBps)
   let oldCost = 0, newCost = 0
@@ -294,6 +294,5 @@ export function profitBridge(previous: HistoryPoint, current: Scenario, feeBps: 
     newCost += price * input.quantity
     materials.push({ id: input.id, change: Math.round(oldCost) - Math.round(newCost) - priorDifference })
   }
-  return { start: previous.profit.value, end: current.profit, outputChange, materials,
-    previousUnit: previous.sale.value / outputQty, currentUnit: current.sale }
+  return { start: previous.profit.value, end: current.profit, outputChange, materials }
 }

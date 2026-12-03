@@ -198,12 +198,10 @@ test('waterfall uses the last fully matched hour yesterday even outside the plot
     const current = scenario(recipe, catalog, book, settings, 50)
     const history = recipeHistory(obsRows, recipe, catalog, settings, 1, today + 23 * hour)
     assert.equal(history.yesterday?.t, before)
-    const b = profitBridge(history.yesterday!, current, settings.feeBps, recipe.outputQty)!
-    assert.deepEqual([b.previousUnit, b.currentUnit, b.outputChange],
-      saleMode === 'custom' ? [1, 1, 0] : [25, 40, 28])
+    const b = profitBridge(history.yesterday!, current, settings.feeBps)!
+    assert.equal(b.outputChange, saleMode === 'custom' ? 0 : 28)
     assert.equal(b.start + b.outputChange + b.materials.reduce((sum, m) => sum + m.change, 0), b.end)
     assert.deepEqual(b.materials.map(m => m.id), [2, 3])
-    if (saleMode === 'custom') assert.equal(b.outputChange, 0)
   }
   assert.equal(recipeHistory(obsRows, recipe, catalog, defaults, 7, today + day).yesterday, undefined)
 })

@@ -218,13 +218,13 @@ function HistoryChart({
   )
 }
 
-function ProfitWaterfall({ bridge, items, custom }: {
-  bridge: NonNullable<ReturnType<typeof profitBridge>>; items: Record<number, Item>; custom: boolean
+function ProfitWaterfall({ bridge, items }: {
+  bridge: NonNullable<ReturnType<typeof profitBridge>>; items: Record<number, Item>
 }) {
   let total = bridge.start
   const steps = [
     { label: 'Yesterday', from: 0, to: total, subtotal: true },
-    ...[{ label: 'Sale price change', change: bridge.outputChange, unitPrices: true },
+    ...[{ label: 'Sale price change', change: bridge.outputChange },
       ...bridge.materials.map(m => ({ label: items[m.id]?.name ?? 'Item ' + m.id, change: m.change }))].map(step => {
       const from = total
       total += step.change
@@ -234,7 +234,7 @@ function ProfitWaterfall({ bridge, items, custom }: {
   ]
   const low = Math.min(0, ...steps.map(row => row.to)), high = Math.max(0, ...steps.map(row => row.to))
   const x = (value: number) => (value - low) / (high - low || 1) * 100
-  return <ol className="profit-waterfall" aria-label="Change in projected profit per craft">
+  return <ol className="profit-waterfall" aria-label="Change in projected profit per craft after auction fees">
     {steps.map((step, i) => <li key={i}>
       <span>{step.label}</span>
       <span className="waterfall-track" aria-hidden="true">
@@ -243,12 +243,6 @@ function ProfitWaterfall({ bridge, items, custom }: {
           style={{ left: x(Math.min(step.from, step.to)) + '%', width: Math.abs(x(step.to) - x(step.from)) + '%' }}/>
       </span>
       <Money value={step.to - step.from} positive={!step.subtotal}/>
-      {'unitPrices' in step && <div className="waterfall-unit-prices">
-        <span>{custom ? 'Custom unit price' : 'Unit price'}</span>
-        <span>Yesterday <WalletBalance copper={bridge.previousUnit}/></span>
-        <span aria-hidden="true">→</span>
-        <span>Today <WalletBalance copper={bridge.currentUnit}/></span>
-      </div>}
     </li>)}
   </ol>
 }
@@ -310,7 +304,7 @@ export function RecipeHistory({
     [data.records, r, items, s, range, currentHour, resolution, snapshotHour],
   )
   const today = !!asOf && Math.floor(Date.parse(asOf) / (1000 * day)) === Math.floor(currentHour / day)
-  const bridge = today && current && history.yesterday && profitBridge(history.yesterday, current, s.feeBps, r.outputQty)
+  const bridge = today && current && history.yesterday && profitBridge(history.yesterday, current, s.feeBps)
   const missed = range - history.observedDays
   const { persisted, eligible } = history.persistence
   return (
@@ -390,8 +384,7 @@ export function RecipeHistory({
         <div className="section-head"><h3>Profit change since yesterday</h3>
           {bridge && <Money value={bridge.end - bridge.start} positive/>}</div>
         {bridge && history.yesterday ? <>
-          <small className="waterfall-caption">Impact on profit per craft after auction fees</small>
-          <ProfitWaterfall bridge={bridge} items={items} custom={s.saleMode === 'custom'}/>
+          <ProfitWaterfall bridge={bridge} items={items}/>
           <p className="hint">Per craft, from {localTime.format(history.yesterday.t * 1000)} to {localTime.format(Date.parse(asOf!))}.
             Both use the selected prices and auction fee.</p>
         </> : <p className="hint">{!today || current?.profit == null ? 'A priced snapshot from today is needed for this comparison.'
