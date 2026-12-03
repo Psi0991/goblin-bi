@@ -198,12 +198,30 @@ test('waterfall uses the last fully matched hour yesterday even outside the plot
     const current = scenario(recipe, catalog, book, settings, 50)
     const history = recipeHistory(obsRows, recipe, catalog, settings, 1, today + 23 * hour)
     assert.equal(history.yesterday?.t, before)
-    const b = profitBridge(history.yesterday!, current, settings.feeBps)!
+    const b = profitBridge(history.yesterday!, current, settings.feeBps, recipe.outputQty)!
+    assert.deepEqual([b.previousUnit, b.currentUnit, b.outputChange],
+      saleMode === 'custom' ? [1, 1, 0] : [25, 40, 28])
     assert.equal(b.start + b.outputChange + b.materials.reduce((sum, m) => sum + m.change, 0), b.end)
     assert.deepEqual(b.materials.map(m => m.id), [2, 3])
     if (saleMode === 'custom') assert.equal(b.outputChange, 0)
   }
   assert.equal(recipeHistory(obsRows, recipe, catalog, defaults, 7, today + day).yesterday, undefined)
+})
+test('seven-day unit range uses completed output hours before the snapshot independently of chart range or material coverage', () => {
+  const snapshot = today - hour, start = snapshot - 7 * day
+  const rows = [obs(1, start - hour, 2), obs(1, start, 10), obs(1, start + hour, 60),
+    { ...obs(1, start + hour, 19, 'live'), p75: 80 }, { ...obs(1, snapshot - hour, 20), p75: 70 },
+    obs(1, snapshot, 300), obs(1, today, 250), obs(2, start, 3), obs(1, today - day, 2, 'bulk')]
+  for (const resolution of ['hourly', 'daily'] as const) {
+    for (const saleMode of ['lowest', 'percentile', 'custom'] as const) {
+      const settings = { ...defaults, saleMode, salePercentile: 75 as const, customSales: { 1: 500 } }
+      const result = recipeHistory(rows, r, items, settings, 1, today, resolution, snapshot)
+      assert.deepEqual(result.saleRange, saleMode === 'percentile' ? { low: 70, high: 80, hours: 2 } : { low: 10, high: 20, hours: 3 })
+    }
+  }
+  assert.deepEqual(recipeHistory([obs(1, start, 9)], r, items, defaults, 30, today, 'daily', snapshot).saleRange,
+    { low: 9, high: 9, hours: 1 })
+  assert.equal(recipeHistory([], r, items, defaults, 7, today).saleRange, null)
 })
 test('daily backfill and matched hourly results keep their distinct meanings', () => {
   const t = today - 45 * day

@@ -16,7 +16,7 @@ In **Live Blizzard API** mode, the desktop app refreshes the selected house on l
 
 Select a craft and open **History** to compare current profit with completed days, inspect reagent costs, and see historical demand and supply. The desktop app keeps market history in SQLite and backfills available US and EU history. [Coverage, sources and calculations](docs/market.md#desktop-market-history)
 
-**History → Profit change since yesterday** shows how the output price after fees and each reagent changed profit per craft. The comparison starts at yesterday’s last fully priced UTC hour and ends at today’s snapshot. Both use the current pricing settings.
+**History → Profit change since yesterday** shows yesterday’s and today’s sale prices per unit alongside their after-fee impact on one craft. Reagent rows show how much each material contributed to the profit change. Yesterday’s baseline is the last fully priced hour of the previous UTC day. The seven-day range compares today’s price with hourly asks from the 168 completed hours before the snapshot, using your selected asking-price percentile or the lowest ask. A custom sale price stays fixed on both sides of the waterfall and is compared with observed lowest asks in the range.
 
 **Production → Sale-price stress test** plots the selected batch’s profit as you change the unit sale price. Compare the plan price, lowest ask and break-even, or load recent trade prices on a live US or EU house.
 

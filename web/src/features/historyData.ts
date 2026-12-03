@@ -136,6 +136,7 @@ export function recipeHistory(
   range: HistoryRange,
   now: number,
   resolution: HistoryResolution = 'auto',
+  snapshotTime = now,
 ) {
   const timeline = new Map<number, ItemsAtTime>()
   for (const obs of records) {
@@ -162,6 +163,13 @@ export function recipeHistory(
   })
   const matField = ('p' + s.percentile) as 'p5' | 'p25' | 'p50' | 'p75' | 'p95'
   const saleField = s.saleMode === 'percentile' ? (('p' + s.salePercentile) as typeof matField) : 'ask'
+  const snapshotHour = bucket(snapshotTime, hour)
+  const weekPrices: number[] = []
+  for (let t = snapshotHour - 7 * day; t < snapshotHour; t += hour) {
+    const product = timeline.get(t)?.get(r.outputId)
+    const price = product?.live?.[saleField] ?? product?.hour?.[saleField]
+    if (price != null) weekPrices.push(price)
+  }
   const currentDay = bucket(now, day),
     currentHour = bucket(now, hour)
   const start = currentDay - range * day
@@ -260,6 +268,7 @@ export function recipeHistory(
     if (next.profit.value! > 0) persisted++
   }
   return {
+    saleRange: weekPrices.length ? { low: Math.min(...weekPrices), high: Math.max(...weekPrices), hours: weekPrices.length } : null,
     yesterday: byDay.get(currentDay - day)?.filter(p => p.profit.value !== null).at(-1),
     points: showDaily ? daily.slice(-range) : hourly.filter((p) => p.t > currentHour - range * day),
     daily: showDaily,
@@ -270,8 +279,8 @@ export function recipeHistory(
   }
 }
 
-export function profitBridge(previous: HistoryPoint, current: Scenario, feeBps: number) {
-  if (previous.profit.value === null || previous.sale.value === null || current.net === null ||
+export function profitBridge(previous: HistoryPoint, current: Scenario, feeBps: number, outputQty: number) {
+  if (previous.profit.value === null || previous.sale.value === null || current.net === null || current.sale === null ||
       current.profit === null || previous.inputs.length !== current.prices.length) return null
   const outputChange = current.net - netRevenue(previous.sale.value, feeBps)
   let oldCost = 0, newCost = 0
@@ -285,5 +294,6 @@ export function profitBridge(previous: HistoryPoint, current: Scenario, feeBps: 
     newCost += price * input.quantity
     materials.push({ id: input.id, change: Math.round(oldCost) - Math.round(newCost) - priorDifference })
   }
-  return { start: previous.profit.value, end: current.profit, outputChange, materials }
+  return { start: previous.profit.value, end: current.profit, outputChange, materials,
+    previousUnit: previous.sale.value / outputQty, currentUnit: current.sale }
 }

@@ -31,7 +31,16 @@
   min-height: 26px;
   font-size: 12px;
 }
-.profit-waterfall li > :last-child { text-align: right; }
+.profit-waterfall li > .money { text-align: right; }
+.waterfall-caption, .waterfall-unit-prices, .sale-range-bounds { color: var(--muted); font-size: 12px; }
+.waterfall-unit-prices { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 3px 6px; margin: -4px 0 6px; }
+.waterfall-unit-prices .money, .sale-range-bounds .money { color: var(--ink, #e1e6df); }
+.waterfall-range { display: grid; gap: 6px; border-top: 1px solid var(--line); padding-top: 10px; }
+.waterfall-range h4 { margin: 0; font-size: 13px; }
+.waterfall-range p { font-size: 12px; }
+.sale-range-track { position: relative; height: 4px; margin: 4px; background: var(--line); border-radius: 2px; }
+.sale-range-track i { position: absolute; top: 50%; width: 8px; height: 8px; transform: translate(-50%, -50%) rotate(45deg); background: var(--gold); }
+.sale-range-bounds { display: flex; justify-content: space-between; gap: 8px; }
 .profit-waterfall li:first-child, .profit-waterfall li:last-child { font-weight: 650; }
 .waterfall-track { position: relative; height: 100%; }
 .waterfall-zero { position: absolute; inset-block: 0; border-left: 1px dotted var(--muted); }
