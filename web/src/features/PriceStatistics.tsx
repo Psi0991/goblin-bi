@@ -131,9 +131,10 @@ function Scatter({ pairs, xLabel, formatX, stamp }: {
   </svg>
 }
 
-function Weekdays({ archive, now, range }: { archive: PriceArchive; now: number; range: number }) {
+export function WeekdayPrices({ history, now, range }: { history: PriceArchive['days']; now: number; range: number | 'all' }) {
   const weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
-  const groups = weeklySeasonality(archive.days, now, range)
+  const groups = weeklySeasonality(history, now, range)
+  const observed = groups.reduce((sum, group) => sum + group.count, 0)
   const max = Math.max(1, ...groups.map(g => g.price ?? 0))
   return <>
     <p className="hint">Median asking price by UTC weekday. Each weekday needs two observed weeks.</p>
@@ -143,18 +144,17 @@ function Weekdays({ archive, now, range }: { archive: PriceArchive; now: number;
         <td className="distribution-track" aria-hidden="true">{g.price !== null && <span style={{ width: 100 * g.price / max + '%' }}/>}</td>
         <td>{g.price === null ? '—' : price(g.price)}</td><td>{g.count}</td></tr>)}</tbody>
     </table>
-    {groups.every(g => g.price === null) && <small>{range < 14 ? 'Choose 30d to compare repeated weekdays.'
-      : 'Waiting for repeat observations of the same weekday.'}</small>}
+    <small>{range === 'all' ? observed + ' observed ' + (observed === 1 ? 'day' : 'days') + ' in the archive.'
+      : observed + ' of ' + range + ' completed days observed.'}</small>
   </>
 }
 
 export function PriceStatistics({ view, archive, now, range, hourly, formatter }: {
-  view: StatisticView; archive: PriceArchive; now: number; range: number; hourly: boolean; formatter: Intl.DateTimeFormat
+  view: Exclude<StatisticView, 'Weekly seasonality'>; archive: PriceArchive; now: number; range: number; hourly: boolean; formatter: Intl.DateTimeFormat
 }) {
   const stats = useMemo(() => priceStatistics(archive, now, range, hourly), [archive, now, range, hourly])
   const stamp: Stamp = t => formatter.format(t * 1000)
   const lookback = hourly ? '24 hours' : '7 days'
-  if (view === 'Weekly seasonality') return <Weekdays archive={archive} now={now} range={range}/>
   if (view === 'Price and supply correlation') {
     const step = hourly ? 3600 : DAY, end = Math.floor(now / step) * step
     return <PairChart pairs={supplyPairs(archive, end - range * DAY, end, hourly)} supply hourly={hourly} stamp={stamp}/>

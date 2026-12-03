@@ -57,6 +57,18 @@ test('weekly seasonality weights each completed UTC day once and requires a repe
   assert.deepEqual(groups[6], { count: 1, price: null })
 })
 
+test('seasonality windows include their first day, and all history includes years of sparse observations', () => {
+  const daysAgo = [0, 7, 14, 35, 91, 182, 364, 371, 735]
+  const history: PriceArchive['days'] = daysAgo.map(d => [today - d * DAY, d + 1, false])
+  for (const [range, count, price] of [[30, 2, 11.5], [90, 3, 15], [180, 4, 25.5],
+      [365, 6, 64], ['all', 8, 137.5]] as const)
+    assert.deepEqual(weeklySeasonality(history, today + hour, range)[0], { count, price })
+  for (const range of [30, 90, 180, 365]) {
+    const boundary: PriceArchive['days'] = [[today - range * DAY, 20, true], [today - (range + 1) * DAY, 40, true]]
+    assert.equal(weeklySeasonality(boundary, today + hour, range).reduce((n, g) => n + g.count, 0), 1)
+  }
+})
+
 test('supply pairs match price and quantity from one record and count each day once', () => {
   const d = today - 2 * DAY
   const reading = (bucket: number, ask: number, listed: number | null, kind: DistributionReading['kind']): DistributionReading =>

@@ -54,7 +54,7 @@ fn open(path: PathBuf) -> Result<Connection> {
         tx.execute("UPDATE observations SET bucket=observed WHERE kind IN ('live','rate') AND bucket<>observed", []).map_err(err)?;
         tx.pragma_update(None, "user_version", 1).map_err(err)?;
         tx.commit().map_err(err)?;
-    } else if version > 5 {
+    } else if version > 6 {
         return Err("This history database requires a newer Goblin BI version.".into());
     }
     if version < 2 {
@@ -101,6 +101,15 @@ fn open(path: PathBuf) -> Result<Connection> {
             .map_err(err)?;
         }
         tx.pragma_update(None, "user_version", 5).map_err(err)?;
+        tx.commit().map_err(err)?;
+    }
+    if version < 6 {
+        let tx = db
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(err)?;
+        tx.execute_batch(include_str!("history/daily_asks.sql"))
+            .map_err(err)?;
+        tx.pragma_update(None, "user_version", 6).map_err(err)?;
         tx.commit().map_err(err)?;
     }
     db.pragma_update(None, "synchronous", "NORMAL")
@@ -168,6 +177,7 @@ fn store(db: &Connection, key: &str, p: &Point) -> Result<()> {
 // Roll complete UTC days before removing hourly rows. Daily minima and means are display summaries.
 fn retain(db: &Connection, at: i64) -> Result<()> {
     let cutoff = at / DAY * DAY - 30 * DAY;
+    economy::archive_daily_asks(db, cutoff)?;
     db.execute("INSERT OR REPLACE INTO observations (market,item,bucket,kind,observed,ask,p5,p25,p50,p75,p95,listed,at_ask,demand,hours)
         SELECT market,item,bucket/86400*86400,kind||'Day',MAX(observed),MIN(ask),ROUND(AVG(p5)),ROUND(AVG(p25)),
         ROUND(AVG(p50)),ROUND(AVG(p75)),ROUND(AVG(p95)),ROUND(AVG(listed)),NULL,ROUND(AVG(demand)),MIN(hours)
@@ -688,7 +698,7 @@ mod tests {
                     let version: i64 = db
                         .pragma_query_value(None, "user_version", |r| r.get(0))
                         .unwrap();
-                    assert_eq!(version, 5);
+                    assert_eq!(version, 6);
                 });
             }
         });

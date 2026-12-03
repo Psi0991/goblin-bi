@@ -72,8 +72,6 @@ pub(super) fn store(
             ])
             .map_err(err)?;
     }
-    db.execute("DELETE FROM price_distributions WHERE stamp < ?", [cutoff])
-        .map_err(err)?;
     Ok(())
 }
 

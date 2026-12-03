@@ -72,11 +72,7 @@ pub(super) fn record_book(
 }
 
 pub(super) fn prune(db: &Connection, at: i64) -> Result<()> {
-    for table in [
-        "economy_intervals",
-        "economy_arrivals",
-        "economy_variant_prices",
-    ] {
+    for table in ["economy_intervals", "economy_arrivals"] {
         db.execute(
             &format!("DELETE FROM {table} WHERE stamp<?"),
             [at - 32 * DAY],
@@ -84,6 +80,32 @@ pub(super) fn prune(db: &Connection, at: i64) -> Result<()> {
         .map_err(err)?;
     }
     db.execute("DELETE FROM economy_sales WHERE hour<?", [at - 32 * DAY])
+        .map_err(err)?;
+    Ok(())
+}
+
+// Called in the retention transaction before any of the three hourly sources are removed.
+pub(super) fn archive_daily_asks(db: &Connection, cutoff: i64) -> Result<()> {
+    db.execute(
+        "WITH expired AS MATERIALIZED (
+            SELECT market,item,stamp,ask,priority FROM economy_ask_samples WHERE stamp<?1
+         ), hourly AS (
+            SELECT market,item,stamp,ask,ROW_NUMBER() OVER (
+                PARTITION BY market,item,stamp/3600 ORDER BY priority DESC,stamp DESC
+            ) AS choice FROM expired
+         ), ranked AS (
+            SELECT market,item,stamp/86400*86400 AS day,ask,
+                ROW_NUMBER() OVER (by_day ORDER BY ask) AS rank,COUNT(*) OVER by_day AS n
+            FROM hourly WHERE choice=1 WINDOW by_day AS (PARTITION BY market,item,stamp/86400)
+         ) INSERT INTO economy_daily_asks (market,item,day,ask)
+         SELECT market,item,day,AVG(ask) FROM ranked WHERE rank IN ((n+1)/2,(n+2)/2)
+         GROUP BY market,item,day ON CONFLICT(market,item,day) DO NOTHING",
+        [cutoff],
+    )
+    .map_err(err)?;
+    db.execute("DELETE FROM price_distributions WHERE stamp<?", [cutoff])
+        .map_err(err)?;
+    db.execute("DELETE FROM economy_variant_prices WHERE stamp<?", [cutoff])
         .map_err(err)?;
     Ok(())
 }
@@ -118,29 +140,25 @@ fn price_evidence(
     result: &mut MarketEvidence,
 ) -> Result<Vec<(i64, i64)>> {
     let today = at / DAY * DAY;
+    let recent_start = today - 30 * DAY;
+    // An item can have years of daily prices. The market-wide ranking only needs 30 days.
+    let start = if item.is_some() { 0 } else { recent_start };
     let scope = if item.is_some() {
         "item=?4"
     } else {
         "?4 IS NULL"
     };
     let mut hours = Vec::new();
-    let captures = if item.is_some() {
-        "UNION ALL SELECT item,stamp,ask,2 FROM price_distributions
-            WHERE market=?1 AND item=?4 AND stamp BETWEEN ?2 AND ?3"
-    } else {
-        ""
-    };
+    let sources = if item.is_some() { "" } else { "AND priority<2" };
     // Prefer the local live ask for each hour. One median per completed day gives every day equal weight.
-    let mut prices = db.prepare(&format!("WITH candidates AS (
-      SELECT item,bucket,ask,kind='live' AS priority FROM observations WHERE market=?1 AND {scope} AND bucket BETWEEN ?2 AND ?3 AND kind IN ('live','hour') AND ask>0
-      UNION ALL SELECT item,stamp,ask,1 FROM economy_variant_prices WHERE market=?1 AND {scope} AND stamp BETWEEN ?2 AND ?3
-      {captures}
-    ), hourly AS (SELECT item,bucket,ask,row_number() OVER(PARTITION BY item,bucket/3600 ORDER BY priority DESC,bucket DESC) n FROM candidates)
-    SELECT item,bucket,ask FROM hourly WHERE n=1 ORDER BY item,bucket")).map_err(err)?;
+    let mut prices = db.prepare(&format!("WITH hourly AS (
+      SELECT item,stamp,ask,row_number() OVER(PARTITION BY item,stamp/3600 ORDER BY priority DESC,stamp DESC) n
+      FROM economy_ask_samples WHERE market=?1 AND {scope} AND stamp BETWEEN ?2 AND ?3 {sources})
+      SELECT item,stamp,ask FROM hourly WHERE n=1 ORDER BY item,stamp")).map_err(err)?;
     let mut per_day = BTreeMap::<(i64, i64), Vec<i64>>::new();
     let mut recent = BTreeMap::<i64, Vec<i64>>::new();
     let mut rows = prices
-        .query(params![market, today - 30 * DAY, at, item])
+        .query(params![market, start, at, item])
         .map_err(err)?;
     while let Some(row) = rows.next().map_err(err)? {
         let (id, t, ask): (i64, i64, i64) = (
@@ -148,7 +166,7 @@ fn price_evidence(
             row.get(1).map_err(err)?,
             row.get(2).map_err(err)?,
         );
-        if item.is_some() {
+        if item.is_some() && t >= recent_start {
             hours.push((t, ask));
         }
         if t >= at - DAY {
@@ -161,7 +179,7 @@ fn price_evidence(
     let mut daily = BTreeMap::new();
     let mut fallback = db.prepare(&format!("SELECT item,bucket,ask FROM observations WHERE market=?1 AND {scope} AND bucket>=?2 AND bucket<?3 AND kind IN ('bulk','liveDay','hourDay') AND ask>0 ORDER BY CASE kind WHEN 'liveDay' THEN 2 WHEN 'bulk' THEN 1 ELSE 0 END")).map_err(err)?;
     let mut rows = fallback
-        .query(params![market, today - 30 * DAY, today, item])
+        .query(params![market, start, today, item])
         .map_err(err)?;
     while let Some(row) = rows.next().map_err(err)? {
         daily.insert(
@@ -171,6 +189,18 @@ fn price_evidence(
             ),
             (row.get::<_, f64>(2).map_err(err)?, true),
         );
+    }
+    if let Some(id) = item {
+        let mut archived = db
+            .prepare("SELECT day,ask FROM economy_daily_asks WHERE market=? AND item=? AND day<?")
+            .map_err(err)?;
+        let mut rows = archived.query(params![market, id, today]).map_err(err)?;
+        while let Some(row) = rows.next().map_err(err)? {
+            daily.insert(
+                (id, row.get(0).map_err(err)?),
+                (row.get(1).map_err(err)?, false),
+            );
+        }
     }
     for (key, mut asks) in per_day {
         daily.insert(key, (median(&mut asks), false));
@@ -363,6 +393,7 @@ mod tests {
         db.execute_batch(include_str!("../history.sql")).unwrap();
         db.execute_batch(include_str!("economy.sql")).unwrap();
         db.execute_batch(include_str!("distribution.sql")).unwrap();
+        db.execute_batch(include_str!("daily_asks.sql")).unwrap();
         let t = 20000 * DAY + 100;
         record_book(
             &db,
@@ -400,6 +431,46 @@ mod tests {
         let data = read(&db, "a", t + 4 * HOUR).unwrap();
         assert_eq!(data.coverage[0][0], 1);
         assert!(data.items[&-51].arrivals.is_empty());
+    }
+    #[test]
+    fn seasonality_keeps_daily_prices_after_hourly_detail_expires() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("history.db");
+        let mut db = open(path.clone()).unwrap();
+        let t = 20000 * DAY;
+        for (delta, ask, variant_ask) in [(10, 20, 33), (20, 40, 35), (HOUR + 15, 41, 38)] {
+            let stamp = t + delta;
+            let mut capture = super::super::tests::capture(stamp);
+            capture.distributions = Some(vec![(77, stamp, 1, [ask; 5], vec![[ask, ask, 1]])]);
+            capture.lots = Some(vec![(false, "lot".into(), -51, variant_ask, 1)]);
+            super::super::record(&mut db, "a", capture, stamp + 2).unwrap();
+        }
+        for (market, stamp, ask) in [("a", t, 2), ("a", t - 400 * DAY, 7), ("b", t, 400)] {
+            db.execute(
+                "INSERT INTO observations (market,item,bucket,observed,kind,ask)
+                VALUES (?1,77,?2,?2,'bulk',?3)",
+                params![market, stamp, ask],
+            )
+            .unwrap();
+        }
+        let at = t + 365 * DAY;
+        let item_days = |db: &Connection, market, id| {
+            let mut evidence = MarketEvidence::default();
+            let hours = price_evidence(db, market, at, Some(id), &mut evidence).unwrap();
+            assert!(hours.is_empty());
+            evidence.items.remove(&id).unwrap().days
+        };
+        let expected = [(t - 400 * DAY, 7., true), (t, 40.5, false)];
+        assert_eq!(item_days(&db, "a", 77), expected);
+        assert_eq!(item_days(&db, "a", -51), [(t, 36.5, false)]);
+        super::super::retain(&db, at).unwrap();
+        drop(db);
+        let db = open(path).unwrap();
+        super::super::retain(&db, at + DAY).unwrap();
+        assert_eq!(item_days(&db, "a", 77), expected);
+        assert_eq!(item_days(&db, "a", -51), [(t, 36.5, false)]);
+        assert_eq!(item_days(&db, "b", 77), [(t, 400., true)]);
+        assert!(read(&db, "a", at).unwrap().items.is_empty());
     }
     #[test]
     fn reopening_v1_preserves_history_and_computes_one_typical_ask_per_completed_day() {

@@ -87,10 +87,12 @@ The **Chart** menu in item **Price history** includes the following measures. Ho
 | Price momentum | Percentage change from the ask exactly 24 hours or 7 days earlier, according to the selected resolution. |
 | Mean reversion frequency | Share of off-mean periods where the next period’s ask reached or crossed the original trailing arithmetic mean. The mean uses the same window and minimum coverage as the rolling median. |
 | Price autocorrelation | Pearson correlation between asks one hour or one day apart. Both observations must fall within the selected range. |
-| Weekly seasonality | Median daily ask for each UTC weekday, with each observed day weighted equally. A weekday needs observations in at least two weeks. |
+| Weekly seasonality | Median daily ask for each UTC weekday, with each observed day weighted equally. Choose 30, 90, 180 or 365 days, or **All history**. The chart opens on 90 days and shows the actual number of observed days overall and per weekday. A weekday needs observations in at least two weeks. |
 | Price and supply correlation | Pearson correlation of asking price with listed units. Hourly pairs come from the same record. Each day contributes the median ask and median quantity of its matched hours. A day represented by an archived daily low can use average units from that same summary. |
 
 Both correlations show the paired observations in a scatter plot. A coefficient needs at least three pairs and variation on both axes.
+
+The seasonality range is independent of other price charts. As hourly detail expires, the desktop archive keeps one median of hourly asks per item, suffix and UTC day. For older dates where only a daily low survives, the chart uses that recorded low. **All history** includes every completed day with a price for the selected item and house.
 
 The 7- and 30-day references take a median across completed UTC days. An observed day uses the median of hourly lowest asks, preferring local prices for each hour. A bulk daily low can fill a missing day and is counted in the inspector. The 24-hour figure uses available hourly asks. The main ranking requires prices on at least 60% of reference days. The trade settings default to a three-day hold, 10% of inferred demand and 10% net return. The buy calculation walks executable lots, respects entire ordinary stacks, deducts eligible inventory, auctions and incoming mail from the demand allowance, and caps resale at the next available ask or the historical reference. Net estimates include the selected auction cut. Expiry, relisting deposits and actual selling prices can change the result.
 

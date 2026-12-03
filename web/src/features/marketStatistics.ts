@@ -101,11 +101,12 @@ export function supplyPairs(archive: PriceArchive, start: number, end: number, h
   return pairs
 }
 
-export function weeklySeasonality(history: Evidence['days'], now: number, days: number) {
+export function weeklySeasonality(history: Evidence['days'], now: number, days: number | 'all') {
   const today = Math.floor(now / DAY) * DAY
+  const start = days === 'all' ? -Infinity : today - days * DAY
   const groups = Array.from({ length: 7 }, () => [] as number[])
   for (const [t, ask] of history) {
-    if (t < today - days * DAY || t >= today || !Number.isFinite(ask) || ask <= 0) continue
+    if (t < start || t >= today || !Number.isFinite(ask) || ask <= 0) continue
     const mondayFirst = (new Date(t * 1000).getUTCDay() + 6) % 7
     groups[mondayFirst].push(ask)
   }
