@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { amount } from '../components/Display'
 import { DAY, median, type Evidence, type MarketItem } from '../engine/economy'
@@ -8,9 +8,9 @@ import { itemPricePath } from './historyChart'
 import { PriceHistoryPlot } from './PriceHistoryPlot'
 import { PriceInspection } from './PriceInspection'
 import { PriceDistributionChart } from './PriceDistributionChart'
-import type { DistributionReading } from './distributionHistory'
+import { PriceStatistics, statisticViews, type StatisticView } from './PriceStatistics'
+import type { PriceArchive } from './marketStatistics'
 
-type Prices = { hours: [number, number][]; days: Evidence['days']; readings?: DistributionReading[] }
 export type PriceHistorySource = { house: MarketSelection; revision: string }
 const hour = 3600
 const date = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' })
@@ -20,17 +20,18 @@ export function ItemPriceHistory({ id, name, listing, days, now, source }: {
   id: number; name: string; listing?: MarketItem; days?: Evidence['days']; now: number; source?: PriceHistorySource
 }) {
   const ask = listing?.ask
+  const [view, setView] = useNavField<'Asking price' | StatisticView>('priceHistoryView', 'Asking price', 'replace')
   const [resolution, setResolution] = useNavField<'hourly' | 'daily'>('priceResolution', 'daily', 'replace')
   const [range, setRange] = useNavField('priceRange', 30, 'replace')
-  const hourly = resolution === 'hourly'
+  const hourly = resolution === 'hourly' && view !== 'Weekly seasonality'
   const { region, rulesetId, auctionHouseId } = source?.house ?? {}
   const request = source ? [region, rulesetId, auctionHouseId, id, source.revision].join('/') : ''
-  const [result, setResult] = useState<{ key: string; prices?: Prices; loadingDepth?: boolean; error?: string }>()
+  const [result, setResult] = useState<{ key: string; prices?: PriceArchive; loadingDepth?: boolean; error?: string }>()
   useEffect(() => {
     if (!request) return
     let active = true
     const args = { house: { region, rulesetId, auctionHouseId }, item: id }
-    const read = () => invoke<Prices>('economy_item_prices', args)
+    const read = () => invoke<PriceArchive>('economy_item_prices', args)
     async function load() {
       const cached = await read()
       // The native cache limits downloads to once per item per hour. A local price alone
@@ -50,7 +51,8 @@ export function ItemPriceHistory({ id, name, listing, days, now, source }: {
     return () => { active = false }
   }, [request, region, rulesetId, auctionHouseId, id])
   const current = result?.key === request ? result : undefined
-  const daily = current?.prices?.days ?? days ?? []
+  const archive = useMemo(() => current?.prices ?? { hours: [], days: days ?? [] }, [current?.prices, days])
+  const daily = archive.days
   const today = Math.floor(now / DAY) * DAY
   const start = hourly ? Math.floor(now / hour) * hour - range * DAY + hour : today - range * DAY
   const end = hourly ? Math.max(now, start + 1) : today
@@ -65,16 +67,19 @@ export function ItemPriceHistory({ id, name, listing, days, now, source }: {
   const path = itemPricePath(historical, ask === undefined ? undefined : [end, ask], hourly ? hour : DAY, x, y)
   const stamp = hourly ? time : date
   return <PriceInspection key={[region, rulesetId, auctionHouseId, id].join('/')}><figure>
-    <figcaption>Price history <small>{hourly ? 'Latest ask per hour' : 'Completed days'} · UTC</small></figcaption>
+    <figcaption>Price history <small>{hourly ? view === 'Asking price' ? 'Latest ask per hour' : 'Completed hours' : 'Completed days'} · UTC</small></figcaption>
     <div className="price-history-controls">
+      <label className="price-chart-choice">Chart <select aria-label="Price history chart" value={view} onChange={e => setView(e.target.value as typeof view)}>
+        {(['Asking price', ...statisticViews] as const).map(v => <option key={v}>{v}</option>)}
+      </select></label>
       <label>Range <select aria-label="Price history range" value={range} onChange={e => setRange(Number(e.target.value))}>
         <option value={1}>24h</option><option value={7}>7d</option><option value={30}>30d</option>
       </select></label>
-      <label>Resolution <select aria-label="Price history resolution" value={resolution} onChange={e => setResolution(e.target.value as typeof resolution)}>
+      {view !== 'Weekly seasonality' && <label>Resolution <select aria-label="Price history resolution" value={resolution} onChange={e => setResolution(e.target.value as typeof resolution)}>
         <option value="hourly">Hourly</option><option value="daily">Daily</option>
-      </select></label>
+      </select></label>}
     </div>
-    <PriceHistoryPlot key={[region, rulesetId, auctionHouseId, id, range, resolution].join('/')}
+    {view === 'Asking price' ? <><PriceHistoryPlot key={[region, rulesetId, auctionHouseId, id, range, resolution].join('/')}
       name={name} hourly={hourly} start={start} end={end} left={left} right={right} top={top} bottom={bottom}
       historical={historical} ask={ask} readings={current?.prices?.readings} stamp={stamp}>
       {[0, high].map(p => <g key={p}>
@@ -94,9 +99,9 @@ export function ItemPriceHistory({ id, name, listing, days, now, source }: {
     <div className="econ-chart-key"><span>● Ask</span>
       {references.map((p, i) => <span key={i} className={i ? 'long-key' : 'short-key'}>
         {i ? '··· 30d ' : '– – 7d '}{p === null ? '—' : amount(p)}</span>)}
-    </div>
+    </div></> : <PriceStatistics key={view} view={view} archive={archive} now={now} range={range} hourly={hourly} formatter={stamp}/>}
     {current?.error ? <small role="status">{current.error}</small> : current?.loadingDepth ?
-      <small role="status">Loading archived listing counts…</small> : !samples.length && <small role="status">
+      <small role="status">Loading archived listing counts…</small> : !samples.length && (view === 'Asking price' || !source || !current) && <small role="status">
       {request && !current ? 'Reading item history…' : !source && !days ? 'Price history is available for live desktop markets.' :
         hourly ? 'No hourly observations for this item in this period.' : 'No completed days for this item in this period.'}
     </small>}

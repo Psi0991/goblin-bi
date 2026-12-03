@@ -317,6 +317,8 @@ a {
 .price-history-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; margin: 8px 0; }
 .price-history-controls label { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
 .price-history-controls select { padding-block: 4px; }
+.price-history-controls .price-chart-choice { flex:1 0 100%; }
+.price-chart-choice select { flex:1; min-width:0; }
 .price-history-inspect { display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; }
 .price-history-inspect button { padding:2px 6px; font-size:12px; }
 .price-distribution figcaption small { display:block; color:var(--muted); font:12px/1.6 'Segoe UI',sans-serif; }
@@ -1101,6 +1103,8 @@ main {
 .history-stats small, .history-credit, .history-legend, .history-reading small, .history-select { color: var(--muted); font-size: 12px; }
 .history-stats .money { font-size: 17px; }
 .history-panel p { margin: 0; }
+.persistence-stat { border-block-end:1px solid var(--line); padding-bottom:10px; }
+.persistence-stat small { color:var(--muted); }
 .history-select { display: flex; align-items: center; gap: 12px; }
 .history-select select { flex: 1; padding: 6px; min-width: 0; }
 .history-legend { display: flex; flex-wrap: wrap; gap: 12px; }
@@ -1212,6 +1216,26 @@ main {
 .econ-now { stroke:#fff3d6; }
 .econ-depth-fill { fill:#d9ba7e24; }
 .econ-chart-key { display:flex; gap:10px; flex-wrap:wrap; color:var(--gold); font-size:11px; margin:6px 0; }
+.stat-reading { display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 8px; margin:10px 0 6px; font-size:13px; }
+.stat-reading strong { color:var(--gold); font:500 20px var(--mono); }
+.stat-reading small { margin-inline-start:auto; }
+.stat-band { fill:#8fceb4; fill-opacity:.26; }
+.stat-legend span { display:inline-flex; align-items:center; gap:4px; }
+.stat-legend span::before { content:''; width:14px; border-top:2px solid currentColor; }
+.stat-legend .stat-band-key::before { height:8px; border:none; background:#8fceb456; }
+.stat-legend .stat-ask-key::before { width:4px; height:4px; border:none; border-radius:50%; background:currentColor; }
+.stat-band-key { color:#8fceb4; }
+.stat-ask { fill:var(--muted); }
+.stat-ask-key { color:var(--muted); }
+.stat-pair { fill:var(--gold); fill-opacity:.65; }
+.stat-data { margin-top:8px; }
+.stat-data table,.seasonality { width:100%; font:12px var(--mono); font-variant-numeric:tabular-nums; border-collapse:collapse; }
+.stat-data th,.stat-data td,.seasonality th,.seasonality td { padding:3px 4px; text-align:right; }
+.stat-data th,.seasonality th { font-weight:400; }
+.stat-data th:first-child,.seasonality th:first-child { text-align:left; }
+.seasonality { margin:10px 0; }
+.seasonality thead,.stat-data thead { color:var(--muted); }
+.seasonality .distribution-track { width:45%; }
 .short-key { color:#8fceb4; } .long-key { color:#9fadda; }
 .econ-tier-list { max-height:220px; overflow:auto; }
 .ingredient-listings { max-height:none; }

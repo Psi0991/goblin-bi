@@ -127,6 +127,22 @@ test('hourly margins use matching hours, yield and fee; each completed UTC day g
   assert.equal(history.points.length, 168)
   assert.equal(recipeHistory(rows, r, items, { ...defaults, percentile: 75 }, 7, today).median, null)
 })
+test('profitability persistence counts consecutive completed priced days after a profitable day', () => {
+  // Break-even ends a run. Missing days and the unfinished current day cannot resolve a transition.
+  const sales = [40, 50, 30, null, 80, 20, 50, 80]
+  const rows = sales.flatMap((sale, i) => {
+    const t = today - (7 - i) * day
+    return sale === null ? [] : [obs(1, t, sale), obs(2, t, 20)]
+  })
+  const settings = { ...defaults, feeBps: 0 }
+  for (const resolution of ['daily', 'hourly'] as const) {
+    const history = recipeHistory(rows, r, items, settings, 7, today + hour, resolution)
+    assert.deepEqual(history.persistence, { persisted: 1, eligible: 3 })
+    assert.deepEqual(recipeHistory(rows, r, items, settings, 1, today, resolution).persistence, { persisted: 0, eligible: 0 })
+  }
+  const sparse = rows.filter(row => row.bucket === today - 7 * day || row.bucket === today - 3 * day)
+  assert.deepEqual(recipeHistory(sparse, r, items, settings, 7, today).persistence, { persisted: 0, eligible: 0 })
+})
 test('local capture matches the live scenario and uses each book and demand publication time', () => {
   const iso = (t: number) => new Date(t * 1000).toISOString()
   const snap: MarketSnapshot = {

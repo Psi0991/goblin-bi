@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import type { Item, Recipe, Scenario, Settings } from '../engine/economics'
 import type { MarketSelection } from '../providers/snapshot'
-import { amount, IconTile, Money, Tip } from '../components/Display'
+import { amount, IconTile, Money, pct, Tip } from '../components/Display'
 import { historyDays, historyLine } from './historyChart'
 import { day, hour, profitBridge, recipeHistory, type HistoryPoint, type HistoryRange, type HistoryResolution } from './historyData'
 import { EconomyItemLink } from '../components/EconomyItemLink'
@@ -275,6 +275,7 @@ export function RecipeHistory({
   const today = !!asOf && Math.floor(Date.parse(asOf) / (1000 * day)) === Math.floor(currentHour / day)
   const bridge = today && current && history.yesterday && profitBridge(history.yesterday, current, s.feeBps)
   const missed = range - history.observedDays
+  const { persisted, eligible } = history.persistence
   return (
     <section className="inspect-block history-panel" aria-label="Recipe history">
       <div className="section-head">
@@ -315,6 +316,13 @@ export function RecipeHistory({
           : 'No completed days with matched prices'}
         {missed > 0 ? ' · ' + missed + ' missing' : ''}
       </p>
+      <div className="persistence-stat">
+        <div className="line-item"><span>Profitability persistence</span>
+          <strong>{pct(eligible ? persisted / eligible : null)}</strong></div>
+        <small>{eligible
+          ? `${persisted} of ${eligible} profitable days with a priced next day stayed profitable.`
+          : 'Needs a profitable day followed by another priced, completed UTC day in this range.'}</small>
+      </div>
       <label className="history-select">
         Chart
         <select aria-label="History chart" value={mode} onChange={(e) => setMode(e.target.value as Mode)}>

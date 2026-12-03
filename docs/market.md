@@ -65,6 +65,8 @@ The desktop app collects while open. US and EU houses also receive a bulk backfi
 
 Each historical profit uses the selected sale scenario, quantity of output, material percentile, current vendor assumptions and auction fee. All required market prices must exist in the same UTC hour. The benchmark first takes the median of matched hourly profits within each completed UTC day, then the median of those daily values. A positive daily median counts as a profitable day. Today's live profit is shown separately. Daily price summaries alone cannot establish which product and ingredient prices coincided. The database retains recent hourly observations for 30 days plus the current UTC day and keeps daily summaries thereafter. The inspector displays historical values. Batch sizing continues to use the current market.
 
+**Profitability persistence** measures how often a profitable recipe day stayed profitable on the next completed UTC day. The denominator counts profitable days with a priced next day inside the selected range. Break-even and loss days end a run. Missing days and today’s partial results are excluded.
+
 ## Player economy
 
 **Economy** uses the selected live house and the character wallet after the cash reserve in Settings. Buy and Sell open on **All** with asks above, below or at the reference price, including items without a reference. Choose **Ranked** to see qualifying trades. Buy sorts by estimated after-fee gold profit. Sell puts owned items first. Market resets rank funded scenarios by net gold per hour. Select a column header to change the sort. Speculative candidates show their missing evidence. Purchases and listings take place in the native auction house.
@@ -76,6 +78,19 @@ The **Price distribution** graph shows how many units are listed at each asking 
 Choose **Browse auction listings** to see the individual lots from lowest unit price upward, including stack size, full lot price and whether you can buy individual units. Each listing’s **Percentile** shows the share of all listed units for that item priced at or below its unit price. Lots at the same unit price share a percentile across pages. The item page also shows vendor pricing and holdings. On a live desktop market, **Price history** lets you select hourly or daily prices over 24 hours, 7 days or 30 days. Gaps mark periods without observations for the selected item or suffix.
 
 Hover over **Price history** to see the price distribution for the selected time. Click or tap to pin it, or use the slider with the arrow keys. **Return to current** or Escape restores current listings. While open, the desktop app saves up to eight price bands per snapshot for 30 days plus the current UTC day. Opening a US or EU item also retrieves up to 30 days of archived hourly counts. The two bars show how many units were within 5% of the lowest ask and how many were above that threshold. Earlier local snapshots can split units at the lowest ask from those above it. A daily point shows the last full local snapshot that day, or the last snapshot with a measured split, with its UTC timestamp. If a period has only summary prices, the chart labels the available price statistics. [Auction House hourly field definitions](https://auctionhouse.tk.gg/data/)
+
+The **Chart** menu in item **Price history** includes the following measures. Hourly views use completed UTC hours and daily views use completed UTC days. Rolling calculations can use observations before the displayed range. Missing periods stay empty.
+
+| Measure | Reading |
+| --- | --- |
+| Rolling median and median absolute deviation (MAD) | The line shows the median ask over the trailing 24 hours or 7 days, including the plotted period. The band extends one unscaled MAD on either side. Both need at least three observed prices. |
+| Price momentum | Percentage change from the ask exactly 24 hours or 7 days earlier, according to the selected resolution. |
+| Mean reversion frequency | Share of off-mean periods where the next period’s ask reached or crossed the original trailing arithmetic mean. The mean uses the same window and minimum coverage as the rolling median. |
+| Price autocorrelation | Pearson correlation between asks one hour or one day apart. Both observations must fall within the selected range. |
+| Weekly seasonality | Median daily ask for each UTC weekday, with each observed day weighted equally. A weekday needs observations in at least two weeks. |
+| Price and supply correlation | Pearson correlation of asking price with listed units. Hourly pairs come from the same record. Each day contributes the median ask and median quantity of its matched hours. A day represented by an archived daily low can use average units from that same summary. |
+
+Both correlations show the paired observations in a scatter plot. A coefficient needs at least three pairs and variation on both axes.
 
 The 7- and 30-day references take a median across completed UTC days. An observed day uses the median of hourly lowest asks, preferring local prices for each hour. A bulk daily low can fill a missing day and is counted in the inspector. The 24-hour figure uses available hourly asks. The main ranking requires prices on at least 60% of reference days. The trade settings default to a three-day hold, 10% of inferred demand and 10% net return. The buy calculation walks executable lots, respects entire ordinary stacks, deducts eligible inventory, auctions and incoming mail from the demand allowance, and caps resale at the next available ask or the historical reference. Net estimates include the selected auction cut. Expiry, relisting deposits and actual selling prices can change the result.
 

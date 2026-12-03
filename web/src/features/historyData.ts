@@ -252,6 +252,13 @@ export function recipeHistory(
     daily.push(result)
   }
   const completed = daily.filter((p) => p.t < currentDay && p.profit.value !== null)
+  let eligible = 0, persisted = 0
+  for (let i = 1; i < completed.length; i++) {
+    const previous = completed[i - 1], next = completed[i]
+    if (next.t - previous.t !== day || previous.profit.value! <= 0) continue
+    eligible++
+    if (next.profit.value! > 0) persisted++
+  }
   return {
     yesterday: byDay.get(currentDay - day)?.filter(p => p.profit.value !== null).at(-1),
     points: showDaily ? daily.slice(-range) : hourly.filter((p) => p.t > currentHour - range * day),
@@ -259,6 +266,7 @@ export function recipeHistory(
     median: median(completed.map((p) => p.profit.value!)),
     observedDays: completed.length,
     profitableDays: completed.filter((p) => p.profit.value! > 0).length,
+    persistence: { eligible, persisted },
   }
 }
 
