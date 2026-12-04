@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'react'
 import type { Item, Recipe, Scenario, Settings } from '../engine/economics'
 import type { MarketSelection } from '../providers/snapshot'
-import { amount, IconTile, Money, pct, Tip, WalletBalance } from '../components/Display'
+import { amount, coinAmount, IconTile, Money, pct, Tip } from '../components/Display'
 import { historyDays, historyLine } from './historyChart'
-import { day, hour, profitBridge, recipeHistory, type HistoryPoint, type HistoryRange, type HistoryResolution } from './historyData'
+import { day, hour, profitBridge, recipeHistory, saleRangePosition, type HistoryPoint, type HistoryRange, type HistoryResolution } from './historyData'
 import { EconomyItemLink } from '../components/EconomyItemLink'
 import { useNavField } from './navigation'
 import { useRecipeHistory } from './useHistory'
@@ -247,33 +247,48 @@ function ProfitWaterfall({ bridge, items }: {
   </ol>
 }
 
-function SalePriceRange({ range, price, settings, loading }: {
+function deviationLabel(delta: number, mad: number) {
+  const sign = delta < 0 ? '−' : delta > 0 ? '+' : ''
+  if (!mad) return sign + coinAmount(Math.abs(delta))
+  const multiples = Math.abs(delta) / mad
+  const precision = multiples > 0 && multiples < 0.1 ? { maximumSignificantDigits: 1 }
+    : { minimumFractionDigits: multiples ? 1 : 0, maximumFractionDigits: 1 }
+  return sign + multiples.toLocaleString(undefined, precision) + ' MAD'
+}
+
+function SalePriceDeviation({ range, price, settings, loading }: {
   range: ReturnType<typeof recipeHistory>['saleRange']; price: number | null; settings: Settings; loading: boolean
 }) {
   const basis = settings.saleMode === 'percentile' ? 'P' + settings.salePercentile + ' asks' : 'lowest asks'
-  const label = settings.saleMode === 'custom' ? 'Custom price' : 'Today'
-  const position = range && price !== null && range.high > range.low
-    ? (price - range.low) / (range.high - range.low) : null
-  function reading() {
-    if (!range || price === null) return null
-    if (price < range.low) return <><WalletBalance copper={range.low - price}/> below the low</>
-    if (price > range.high) return <><WalletBalance copper={price - range.high}/> above the high</>
-    if (range.low === range.high) return 'matches the only observed price'
-    if (price === range.low) return 'at the low'
-    if (price === range.high) return 'at the high'
-    return <>{pct(position)} of the way from low to high</>
-  }
-  return <section className="waterfall-range" aria-label="7-day unit price range">
-    <h4>7-day unit price range</h4>
-    {range ? <>
-      {price !== null && <p>{label} <WalletBalance copper={price}/> · {reading()}</p>}
-      {range.high > range.low && <div className="sale-range-track" aria-hidden="true">
-        {position !== null && <i style={{ left: Math.max(0, Math.min(1, position)) * 100 + '%' }}/>}
-      </div>}
-      <div className="sale-range-bounds"><span>Low <WalletBalance copper={range.low}/></span>
-        <span>High <WalletBalance copper={range.high}/></span></div>
-      <small className="hint">Hourly {basis} · {range.hours}/168 completed hours observed</small>
-    </> : <p className="hint">{loading ? 'Loading hourly prices…' : 'No hourly ' + basis + ' observed in the previous seven days.'}</p>}
+  const heading = settings.saleMode === 'custom' ? 'Custom price vs. 7-day median' : 'Price vs. 7-day median'
+  if (!range) return <section className="waterfall-range" aria-label={heading}>
+    <h4>{heading}</h4><p className="hint">{loading ? 'Loading hourly prices…' : 'No hourly ' + basis + ' observed in the previous seven days.'}</p>
+  </section>
+  const { median, mad, low, high, hours } = range
+  const position = price === null ? null : saleRangePosition(range, price)
+  const score = price === null ? 'Price unavailable' : !mad && price === median ? 'At median' : deviationLabel(price - median, mad)
+  const outside = price === null ? '' : price < low ? 'Below weekly low' : price > high ? 'Above weekly high' : ''
+  const details = [
+    (settings.saleMode === 'custom' ? 'Custom price ' : 'Current price ') + (price === null ? 'unavailable' : coinAmount(price)),
+    'Median ' + coinAmount(median), 'Median absolute deviation ' + coinAmount(mad),
+    'Low ' + coinAmount(low), 'High ' + coinAmount(high), hours + '/168 hours of ' + basis,
+  ].join(' · ')
+  return <section className="waterfall-range" aria-label={heading}>
+    <details>
+      <summary title={details}>
+        <span className="sale-range-heading"><strong>{heading}</strong><b>{score}</b></span>
+        <span className="sale-range-track" aria-hidden="true">
+          {position !== null && <i style={{ left: position + '%' }}/>}
+        </span>
+        <span className="sale-range-bounds">
+          <span><span className="sr-only">Observed low </span>{deviationLabel(low - median, mad)}</span>
+          <span>Median</span>
+          <span><span className="sr-only">Observed high </span>{deviationLabel(high - median, mad)}</span>
+        </span>
+        {outside && <small className="sale-range-outside">{outside}</small>}
+      </summary>
+      <p className="hint">{details}</p>
+    </details>
   </section>
 }
 
@@ -389,7 +404,7 @@ export function RecipeHistory({
             Both use the selected prices and auction fee.</p>
         </> : <p className="hint">{!today || current?.profit == null ? 'A priced snapshot from today is needed for this comparison.'
           : data.loading ? 'Checking yesterday’s hourly prices…' : 'Yesterday has no hour with matching output and reagent prices.'}</p>}
-        {today && <SalePriceRange range={history.saleRange} price={current?.sale ?? null} settings={s} loading={data.loading}/>}
+        {today && <SalePriceDeviation range={history.saleRange} price={current?.sale ?? null} settings={s} loading={data.loading}/>}
       </section>
       {data.loading && <small role="status">Loading market history…</small>}
       {(data.error || capture.warning) && <small role="status">{data.error || capture.warning}</small>}

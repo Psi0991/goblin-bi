@@ -11,7 +11,7 @@ import {
   type Scenario,
 } from '../engine/economics'
 import type { MarketSnapshot } from '../providers/snapshot'
-import { exactMarketId, listingTiers } from '../engine/economy'
+import { exactMarketId, listingTiers, median } from '../engine/economy'
 import { priceDistribution } from './priceDistribution'
 
 export const hour = 3600,
@@ -114,11 +114,22 @@ const sources: Record<Kind, string> = {
   bulk: 'Umbral Market daily summary',
   candle: 'Auction House daily candle',
 }
-function median(numbers: number[]) {
-  if (!numbers.length) return null
-  const sorted = numbers.sort((a, b) => a - b),
-    m = Math.floor(sorted.length / 2)
-  return sorted.length % 2 ? sorted[m] : (sorted[m - 1] + sorted[m]) / 2
+export function weeklySaleRange(prices: number[]) {
+  const center = median(prices)
+  if (center === null) return null
+  return {
+    median: center, mad: median(prices.map(price => Math.abs(price - center)))!,
+    low: Math.min(...prices), high: Math.max(...prices), hours: prices.length,
+  }
+}
+
+export function saleRangePosition(range: NonNullable<ReturnType<typeof weeklySaleRange>>, price: number) {
+  if (price === range.median) return 50
+  if (price <= range.low) return 0
+  if (price >= range.high) return 100
+  // Each half spans its own observed extreme so the median always sits in the center.
+  const span = price < range.median ? range.median - range.low : range.high - range.median
+  return 50 + 50 * (price - range.median) / span
 }
 function summarize(values: Value[]): Value {
   const known = values.filter((v): v is { value: number; source: string } => v.value !== null)
@@ -268,7 +279,7 @@ export function recipeHistory(
     if (next.profit.value! > 0) persisted++
   }
   return {
-    saleRange: weekPrices.length ? { low: Math.min(...weekPrices), high: Math.max(...weekPrices), hours: weekPrices.length } : null,
+    saleRange: weeklySaleRange(weekPrices),
     yesterday: byDay.get(currentDay - day)?.filter(p => p.profit.value !== null).at(-1),
     points: showDaily ? daily.slice(-range) : hourly.filter((p) => p.t > currentHour - range * day),
     daily: showDaily,

@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { historyDays, historyLine, itemPricePath } from '../src/features/historyChart'
-import { captureMarket, day, hour, profitBridge, recipeHistory, type Observation } from '../src/features/historyData'
+import { captureMarket, day, hour, profitBridge, recipeHistory, saleRangePosition, weeklySaleRange, type Observation } from '../src/features/historyData'
 import { defaults, indexListings, scenario, type Item, type Recipe } from '../src/engine/economics'
 import { DEFAULT_MARKET, type MarketSnapshot } from '../src/providers/snapshot'
 import { distributionIndex, historicalSplit, priceUnderCursor, type DistributionReading } from '../src/features/distributionHistory'
@@ -214,12 +214,30 @@ test('seven-day unit range uses completed output hours before the snapshot indep
     for (const saleMode of ['lowest', 'percentile', 'custom'] as const) {
       const settings = { ...defaults, saleMode, salePercentile: 75 as const, customSales: { 1: 500 } }
       const result = recipeHistory(rows, r, items, settings, 1, today, resolution, snapshot)
-      assert.deepEqual(result.saleRange, saleMode === 'percentile' ? { low: 70, high: 80, hours: 2 } : { low: 10, high: 20, hours: 3 })
+      assert.deepEqual(result.saleRange, saleMode === 'percentile'
+        ? { low: 70, high: 80, median: 75, mad: 5, hours: 2 } : { low: 10, high: 20, median: 19, mad: 1, hours: 3 })
     }
   }
   assert.deepEqual(recipeHistory([obs(1, start, 9)], r, items, defaults, 30, today, 'daily', snapshot).saleRange,
-    { low: 9, high: 9, hours: 1 })
+    { low: 9, high: 9, median: 9, mad: 0, hours: 1 })
   assert.equal(recipeHistory([], r, items, defaults, 7, today).saleRange, null)
+})
+test('weekly sale deviations keep the median centered and map each side to its observed extreme', () => {
+  const prices = [90, 95, 100, 105, 110]
+  const ordinary = weeklySaleRange(prices)!
+  const spiked = weeklySaleRange([90, 95, 100, 105, 800])!
+  assert.equal(spiked.median, ordinary.median)
+  assert.equal(spiked.mad, ordinary.mad)
+  assert.equal(spiked.mad, 5)
+  assert.deepEqual([85, 90, 95, 100, 450, 800, 900].map(price => saleRangePosition(spiked, price)),
+    [0, 0, 25, 50, 75, 100, 100])
+  const flat = weeklySaleRange([100, 100, 100])!
+  assert.equal(flat.mad, 0)
+  assert.deepEqual([99, 100, 101].map(price => saleRangePosition(flat, price)), [0, 50, 100])
+  const repeated = weeklySaleRange([100, 100, 100, 150])!
+  assert.equal(repeated.mad, 0)
+  assert.equal(saleRangePosition(repeated, 125), 75)
+  assert.deepEqual(weeklySaleRange([100, 101]), { low: 100, high: 101, median: 100.5, mad: 0.5, hours: 2 })
 })
 test('daily backfill and matched hourly results keep their distinct meanings', () => {
   const t = today - 45 * day

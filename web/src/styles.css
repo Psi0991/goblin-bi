@@ -39,14 +39,19 @@
   min-height: 26px;
 }
 .profit-waterfall li > .money { text-align: right; }
-.sale-range-bounds { color: var(--muted); font-size: 12px; }
-.sale-range-bounds .money { color: var(--ink, #e1e6df); }
 .waterfall-range { display: grid; gap: 6px; border-top: 1px solid var(--line); padding-top: 10px; }
 .waterfall-range h4 { margin: 0; font-size: 13px; }
 .waterfall-range p { font-size: 12px; }
+.waterfall-range summary { display: grid; gap: 6px; justify-content: stretch; }
+.waterfall-range details[open] .hint { margin-top: 6px; }
+.sale-range-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 10px; font-size: 13px; }
+.sale-range-heading b { color: var(--gold); font-family: var(--mono); }
 .sale-range-track { position: relative; height: 4px; margin: 4px; background: var(--line); border-radius: 2px; }
+.sale-range-track::before { content: ''; position: absolute; top: -2px; bottom: -2px; left: 50%; border-left: 1px solid var(--muted); }
 .sale-range-track i { position: absolute; top: 50%; width: 8px; height: 8px; transform: translate(-50%, -50%) rotate(45deg); background: var(--gold); }
-.sale-range-bounds { display: flex; justify-content: space-between; gap: 8px; }
+.sale-range-bounds { display: grid; grid-template-columns: 1fr auto 1fr; gap: 6px; color: var(--muted); font-size: 12px; }
+.sale-range-bounds > :last-child { text-align: right; }
+.sale-range-outside { color: var(--muted); }
 .profit-waterfall li:first-child, .profit-waterfall li:last-child { font-weight: 650; }
 .waterfall-track { position: relative; height: 100%; }
 .waterfall-zero { position: absolute; inset-block: 0; border-left: 1px dotted var(--muted); }

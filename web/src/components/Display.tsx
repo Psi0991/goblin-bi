@@ -18,13 +18,16 @@ export function vendorPrice(item: Item) {
   if (price === undefined || Number.isInteger(price) || !item.vendorPackSize) return amount(price)
   return `${price}c each (${amount(price * item.vendorPackSize)} for ${item.vendorPackSize})`
 }
-export function WalletBalance({ copper }: { copper: number | undefined }) {
-  if (copper === undefined) return <span className="unknown" title="Waiting for character gold">—</span>
+export function coinAmount(copper: number) {
   const gold = Math.floor(copper / 10000)
   const silver = Math.floor(copper / 100) % 100
   const change = copper % 100
   const coins = [gold && gold.toLocaleString() + 'g', silver && silver + 's', change && change + 'c'].filter(Boolean)
-  return <span className="money" title={copper.toLocaleString() + ' copper'}>{coins.join(' ') || '0c'}</span>
+  return coins.join(' ') || '0c'
+}
+export function WalletBalance({ copper }: { copper: number | undefined }) {
+  if (copper === undefined) return <span className="unknown" title="Waiting for character gold">—</span>
+  return <span className="money" title={copper.toLocaleString() + ' copper'}>{coinAmount(copper)}</span>
 }
 export function Money({ value, positive = false }: { value: number | null | undefined; positive?: boolean }) {
   if (value == null)
