@@ -27,9 +27,9 @@ export function startNavigation(fields: Fields) {
       // Table settings and filters take effect immediately in the workspace below the dialog.
       if (entry.openedDialog && target.index === entry.index - 1 &&
           (entry.fields.dialog === 'Table columns' || entry.fields.dialog === 'Recipe filters')) {
-        const { sort, desc, page } = entry.fields
-        target.fields = { ...target.fields, sort, desc: desc ?? true, page: page ?? 0 }
-        history.replaceState({ ...history.state, [entryKey]: target }, '')
+        const { sort, desc, page, recipeSearch } = entry.fields
+        target.fields = { ...target.fields, sort, desc: desc ?? true, page: page ?? 0, recipeSearch }
+        history.replaceState({ ...history.state, [entryKey]: target }, '', workspaceUrl(target.fields))
       }
       entry = target
       notify()
@@ -44,10 +44,7 @@ export function startNavigation(fields: Fields) {
   })
 }
 
-function flush() {
-  if (!pending) return
-  const fields = pending
-  pending = undefined
+function workspaceUrl(fields: Fields) {
   const url = new URL(location.href)
   url.searchParams.delete('setup')
   if (fields.screen === 'Economy' && fields.economyView === 'Buy' && typeof fields.economyItem === 'number')
@@ -59,6 +56,14 @@ function flush() {
     url.searchParams.delete('recipe')
     if (url.hash === '#terminal-recipe-details') url.hash = ''
   }
+  return url
+}
+
+function flush() {
+  if (!pending) return
+  const fields = pending
+  pending = undefined
+  const url = workspaceUrl(fields)
   if (push) {
     entry = { ...entry, index: entry.index + 1, fields, openedDialog: !!fields.dialog && fields.dialog !== entry.fields.dialog }
     history.pushState({ [entryKey]: entry }, '', url)

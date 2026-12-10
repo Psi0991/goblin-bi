@@ -18,7 +18,7 @@ import {
   type MarketSnapshot,
 } from '../providers/market'
 export type Setter = Dispatch<SetStateAction<Settings>>
-export type FilterState = { known: boolean; ready: boolean; profitable: boolean; priced: boolean }
+export type FilterState = { known: boolean; favorites: boolean; ready: boolean; profitable: boolean; priced: boolean }
 type Common = { s: Settings; set: Setter }
 export function Check({
   checked,

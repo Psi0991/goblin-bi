@@ -23,7 +23,6 @@ import {
   Search,
   Settings2,
   SlidersHorizontal,
-  Star,
   Timer,
   TrendingUp,
   Wallet,
@@ -72,7 +71,7 @@ import { Inspector } from './features/Inspector'
 import { StockCoverage } from './features/StockCoverage'
 import { HarvestTable } from './features/HarvestTable'
 import { RecipeBook } from './features/RecipeBook'
-import { FavoriteRecipes, FavoriteStar, useRecipeFavorites } from './features/RecipeFavorites'
+import { FavoriteStar, useRecipeFavorites } from './features/RecipeFavorites'
 import { dismissDialog, economyItemLocation, startNavigation, travel, updateLocation, useNavField, useTravel } from './features/navigation'
 import { ProductMarketLink } from './components/EconomyItemLink'
 import { ColumnPicker, RecipeColumnHeaders } from './features/ColumnControls'
@@ -84,7 +83,8 @@ import { defaultFeeBps, isSnapshotStale, knownHouses, knownRulesets } from './pr
 const Economy = lazy(() => import('./features/Economy'))
 const IngredientMarket = lazy(() => import('./features/IngredientMarket'))
 
-const allFilters: FilterState = { known: false, ready: false, profitable: false, priced: false }
+const allFilters: FilterState = { known: false, favorites: false, ready: false, profitable: false, priced: false }
+const quickFilters = { known: 'Known recipes only', favorites: 'Favorites' } as const
 function loadView() {
   try {
     return JSON.parse(localStorage.getItem('goblin-bi/view/v1') ?? '{}') ?? {}
@@ -207,6 +207,11 @@ function App() {
     [desc, setDesc] = useNavField('desc', true, 'replace'),
     [page, setPage] = useNavField('page', 0, 'replace'),
     [selectedId, select] = useNavField<number | null>('selectedId', null)
+  const changeFilter = (key: keyof FilterState, checked: boolean) => {
+    setFilter(old => ({ ...old, [key]: checked }))
+    if (key in quickFilters && linkedRecipe && screen === 'Terminal') setQuery(query)
+    setPage(0)
+  }
   const [optimized, setOptimized] = useState(false),
     searchRef = useRef<HTMLInputElement>(null),
     inspectRef = useRef<HTMLDivElement>(null)
@@ -252,6 +257,9 @@ function App() {
   }, [dialog, screen])
   const book = useMemo(() => indexListings(snap?.listings ?? []), [snap])
   const knownRecipes = useMemo(() => new Set(s.known), [s.known])
+  const matchesQuickFilters = useCallback((id: number) =>
+    (!filter.known || knownRecipes.has(id)) && (!filter.favorites || favorites.ids.has(id)),
+    [filter.known, filter.favorites, knownRecipes, favorites.ids])
   const unknownLabel = sync.save && !Object.values(sync.save.professions).some(p => p.name === profession)
     ? 'Not recorded' : 'Not learned'
   const linkedTerminalId = screen === 'Terminal' ? linkedRecipe?.id : undefined
@@ -334,7 +342,7 @@ function App() {
       ({ r, sc, saleUnits }) => linkedRecipe ? r.id === linkedRecipe.id :
         r.name.toLowerCase().includes(search) &&
         (!withinBudget || saleUnits > 0 || (!s.minProfit && !s.minRoi)) &&
-        (!filter.known || knownRecipes.has(r.id)) &&
+        matchesQuickFilters(r.id) &&
         (!filter.ready ||
           !(r.cooldownGroup || r.cooldownSeconds) ||
           s.cooldowns[r.cooldownGroup ?? String(r.id)] !== 0) &&
@@ -349,10 +357,10 @@ function App() {
     .sort(({ row: a, value: x }, { row: b, value: y }) => {
       if (withinBudget && Boolean(a.saleUnits) !== Boolean(b.saleUnits)) return a.saleUnits ? -1 : 1
       return x === null ? (y === null ? 0 : 1) : y === null ? -1 : desc ? y - x : x - y
-    }).map(({ row }) => row), [viewRows, linkedRecipe, search, withinBudget, s, filter, knownRecipes, metric, sort, desc])
+    }).map(({ row }) => row), [viewRows, linkedRecipe, search, withinBudget, s, filter, matchesQuickFilters, metric, sort, desc])
   const referenceRows = linkedRecipe ? [] : professionBook.filter(r => r.reason && r.name.toLowerCase().includes(search)
     && (maxSkill === null || (r.skill !== undefined && r.skill <= maxSkill))
-    && (!filter.known || knownRecipes.has(r.id))
+    && matchesQuickFilters(r.id)
     && (!filter.ready || !(r.cooldownGroup || r.cooldownSeconds) || s.cooldowns[r.cooldownGroup ?? String(r.id)] !== 0)
     && !s.minProfit && !s.minRoi && (withinBudget || (!filter.priced && !filter.profitable)))
   const matchCount = filtered.length + referenceRows.length
@@ -364,7 +372,7 @@ function App() {
   const selected = visible.find(x => x.r.id === selectedId) ?? visible[0]
   const priced = rows.filter((x) => x.sc.profit !== null).length
   const filterCount =
-    Number(filter.known) + Number(filter.ready) + (withinBudget ? 0 : Number(filter.profitable) + Number(filter.priced)) +
+    Number(filter.known) + Number(filter.favorites) + Number(filter.ready) + (withinBudget ? 0 : Number(filter.profitable) + Number(filter.priced)) +
     Number(s.minProfit > 0) + Number(s.minRoi > 0) + Number(maxSkill !== null)
   const marketName =
     knownHouses(market.selection.rulesetId).find((x) => x.id === market.selection.auctionHouseId)?.name ??
@@ -388,7 +396,7 @@ function App() {
       needsPortfolio
         ? allocate(
             ranked
-              .filter((x) => !filter.known || knownRecipes.has(x.r.id))
+              .filter((x) => matchesQuickFilters(x.r.id))
               .map((x) => x.r),
             items,
             book,
@@ -396,7 +404,7 @@ function App() {
             dailyEstimates,
           )
         : [],
-    [ranked, book, s, dailyEstimates, needsPortfolio, filter.known, items, knownRecipes],
+    [ranked, book, s, dailyEstimates, needsPortfolio, items, matchesQuickFilters],
   )
   const previewRecipe = coverageBatch && recipes.find(r => r.id === coverageBatch.recipe)
   const plannedCash = portfolio.reduce((total, row) => total + row.cash, 0)
@@ -486,7 +494,6 @@ function App() {
             ))}
           </nav>
           <div className="head-tools">
-            <button className="favorites-shortcut" title="Favorite recipes" aria-label="Favorite recipes" onClick={() => open('Favorite recipes')}><Star size={15}/><span>Favorites</span></button>
             {sync.desktop && <button onClick={() => open('Addon sync')} title={sync.state}><RefreshCw size={14} /> Addon sync</button>}
             <button className="source-chip" onClick={() => open('Market connection')}>
               <i />
@@ -708,10 +715,16 @@ function App() {
                       <kbd>/</kbd>
                     )}
                   </label>
-                  <button className={filterCount ? 'on' : ''} onClick={() => open('Recipe filters')}>
-                    <SlidersHorizontal size={14} />
-                    Filters{filterCount ? ' · ' + filterCount : ''}
-                  </button>
+                  <div className="recipe-filter-controls" role="group" aria-label="Recipe filters">
+                    {(Object.keys(quickFilters) as (keyof typeof quickFilters)[]).map(key =>
+                      <Toggle key={key} checked={filter[key]} onChange={checked => changeFilter(key, checked)}>
+                        {quickFilters[key]}
+                      </Toggle>)}
+                    <button className={filterCount ? 'on' : ''} onClick={() => open('Recipe filters')}>
+                      <SlidersHorizontal size={14} />
+                      Filters{filterCount ? ' · ' + filterCount : ''}
+                    </button>
+                  </div>
                 </div>
                 <div className="scenario-bar">
                   <div className="segments" role="group" aria-label="Recipe view">
@@ -794,6 +807,7 @@ function App() {
                   <div className="empty">
                     <Search />
                     <strong>No matching recipes</strong>
+                    {filter.favorites && !favorites.ids.size && <span>Star a recipe in the crafting table or recipe book to see it here.</span>}
                     {filterCount > 0 && (
                     <button
                       onClick={() => {
@@ -990,16 +1004,6 @@ function App() {
       {dialog && (
         <Modal title={dialog === 'Recipe book' ? profession + ' recipe book' : dialog} navigation={historyButtons} close={() => open('')}>
           {dialog === 'Addon sync' && <AddonSync sync={sync} market={addonMarket} live={market.mode === 'blizzard' && !market.imported} />}
-          {dialog === 'Favorite recipes' && <FavoriteRecipes entries={recipeBook} favorites={favorites} openRecipe={r => {
-            const craft = recipes.find(recipe => recipe.id === r.id)
-            if (craft) openInTerminal(craft)
-            else {
-              setProfession(r.profession)
-              navigate('Terminal')
-              if (harvests[r.profession]) selectProfessionView(true, r.profession)
-              openBook(r)
-            }
-          }} />}
           {dialog === 'Recipe book' && <RecipeBook profession={profession} entries={professionBook} known={knownRecipes} favorites={favorites}
             unknownLabel={unknownLabel} book={snap ? book : undefined}
             initialQuery={bookFocus?.name ?? (showMaterials ? '' : query)} focusId={bookFocus?.id} />}
@@ -1057,17 +1061,14 @@ function App() {
                 Object.entries({
                   priced: 'With complete pricing',
                   profitable: 'Profitable recipes only',
-                  known: 'Known recipes only',
+                  ...quickFilters,
                   ready: 'Cooldown available',
                 }) as [keyof FilterState, string][]
-              ).filter(([k]) => (!withinBudget && screen !== 'Planner') || k === 'known' || k === 'ready').map(([k, label]) => (
+              ).filter(([k]) => (!withinBudget && screen !== 'Planner') || k in quickFilters || k === 'ready').map(([k, label]) => (
                 <Toggle
                   key={k}
                   checked={filter[k]}
-                  onChange={(v) => {
-                    setFilter((old) => ({ ...old, [k]: v }))
-                    setPage(0)
-                  }}
+                  onChange={checked => changeFilter(k, checked)}
                 >
                   {label}
                 </Toggle>

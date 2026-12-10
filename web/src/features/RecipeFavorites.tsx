@@ -28,13 +28,3 @@ export function FavoriteStar({ recipe, favorites }: { recipe: CatalogRecipe; fav
     <Star size={15} fill={saved ? 'currentColor' : 'none'} aria-hidden="true" />
   </button>
 }
-export function FavoriteRecipes({ entries, favorites, openRecipe }: {
-  entries: CatalogRecipe[]; favorites: Favorites; openRecipe: (r: CatalogRecipe) => void
-}) {
-  const saved = entries.filter(r => favorites.ids.has(r.id))
-  if (!saved.length) return <p className="hint">Star a recipe in the crafting table or recipe book to find it here.</p>
-  return <ul className="favorite-list">{saved.map(r => <li key={r.id}>
-    <button className="favorite-link" onClick={() => openRecipe(r)}>{r.name}<small>{r.profession}</small></button>
-    <FavoriteStar recipe={r} favorites={favorites} />
-  </li>)}</ul>
-}

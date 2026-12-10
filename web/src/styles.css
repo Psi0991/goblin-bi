@@ -343,19 +343,13 @@ a {
 .price-history-inspect button { padding:2px 6px; font-size:12px; }
 .price-distribution figcaption small { display:block; color:var(--muted); font:12px/1.6 'Segoe UI',sans-serif; }
 .price-distribution dl + dl { margin-top:8px; }
-.favorite-star[aria-pressed="true"], .favorites-shortcut svg { color: var(--gold); }
+.favorite-star[aria-pressed="true"] { color: var(--gold); }
 .book-favorite-row { display: flex; align-items: flex-start; }
 .book-favorite-row details { flex: 1; min-width: 0; }
 .book-favorite-row .favorite-star { margin-top: 4px; }
-.favorite-list { list-style: none; padding: 0; margin: 0; }
-.favorite-list li { display: flex; align-items: center; border-bottom: 1px solid var(--line); }
-.favorite-list li:last-child { border-bottom: 0; }
-.favorite-link { flex: 1; display: grid; justify-content: start; gap: 2px; text-align: left; padding: 10px; background: transparent; border-color: transparent; }
-.favorite-link small { color: var(--muted); font-weight: normal; }
 @media (max-width: 1150px) {
   .topbar .top-inner { column-gap: 10px; }
   .head-tools { gap: 5px; }
-  .favorites-shortcut span { display: none; }
 }
 @media (max-width: 500px) {
   .topbar .top-inner { column-gap: 4px; }
@@ -623,9 +617,12 @@ main {
 }
 .table-tools {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   padding: 0 20px 13px;
 }
+.table-tools .search { flex-basis: 12rem; }
+.recipe-filter-controls { display: flex; flex-wrap: wrap; gap: 8px 12px; }
 .search {
   display: flex;
   align-items: center;
@@ -668,7 +665,7 @@ main {
   padding: 0 4px;
   color: #939b8b;
 }
-.table-tools > button {
+.recipe-filter-controls > button {
   font-size: 12px;
 }
 .on {
