@@ -22,6 +22,8 @@ Item tooltips combine client flavor text, gear properties and on-use, equip or h
 
 Fishing, Herbalism and Skinning each have three camp crafts in the client tables. Their starter recipes unlock at skill 20. The importer resolves the higher-tier blueprints through their learn-spell item effects and reads the skill requirements from the blueprints. [Fishing profession and recipe records](https://www.wowhead.com/forever/item=279966/fishing-hut)
 
+**Live Alchemy reagents:** The [December 11 server hotfix](https://us.forums.blizzard.com/en/wow/t/adjustments-to-consumables-are-now-live-december-11/2447585) changed ingredient bills for 26 auction-modeled recipes. The pinned build still has the older bills, as does the 1.60.1.71346 Wago SpellReagents export. The importer applies `tools/alchemy-reagent-hotfix.json` only to the listed Alchemy spells, checks the full bill before replacing it, and leaves already-correct client data alone. A different client bill stops the rebuild so the override can be reconciled. The pinned build and reference still supply the rest of the catalog; this overlay does not update effect durations. Addon schematics still take precedence for synced recipes. Reopen the profession in game and sync again to refresh any pre-hotfix observations.
+
 Direct enchant services, item recharges, bound outputs, conflicting reagent bills and unconfirmed yields remain searchable. Some client records are incomplete, so the book alone cannot confirm whether a character can learn a spell on a live realm. For a zero-base create-item effect with zero variance, a matching single-item yield in the reference confirms the quantity. Mining includes smelting.
 
 ## Gathering and disenchanting
@@ -45,7 +47,7 @@ python tools/import-game-data.py --fetch
 python tools/import-game-data.py
 ```
 
-The first command downloads the exact source tables and pinned reference to `tools/.catalog-cache/`. The second rebuilds all 12 professions offline from those inputs. Both write `web/src/data/game.json`. Each build verifies the input hashes recorded in `inputs.json`. The shipped fingerprints also appear in `tools/catalog-inputs.json`. The script prints modeled and reference-only counts and the output digest. The shipped catalogue's digest is `9e62b795b78f6cdf6e47ed521f5fb92d57a7a2530a5600a5302d81bc9cad1651`. Use `--output` and repeatable `--profession` arguments to build a separate subset.
+The first command downloads the exact source tables and pinned reference to `tools/.catalog-cache/`. The second rebuilds all 12 professions offline from those inputs. Both write `web/src/data/game.json`. Each build verifies the input hashes recorded in `inputs.json`. The shipped fingerprints also appear in `tools/catalog-inputs.json`. The script prints modeled and reference-only counts and the output digest. The shipped catalogue's digest is `31ce33f5a1862ceb7b76232cb65322dd54a7ab9b08b7014b625c58b8933e23ae`. Use `--output` and repeatable `--profession` arguments to build a separate subset.
 
 ## Workbench banners
 

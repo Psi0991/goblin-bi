@@ -164,8 +164,25 @@ def icon_family(name, class_id, subclass):
     return "amber"
 
 
+def hotfixed_reagents(spell, reagents, seed, hotfix):
+    actual = sorted((r["itemId"], r["quantity"]) for r in reagents)
+    reference = sorted((r["item"], r["count"]) for r in seed["reagents"]) if seed else None
+    if hotfix:
+        before = sorted(map(tuple, hotfix["before"]))
+        after = sorted(map(tuple, hotfix["after"]))
+        if actual == before:
+            reagents = [{"itemId": item, "quantity": count} for item, count in hotfix["after"]]
+        elif actual != after:
+            raise ValueError(f"Unexpected reagents for hotfixed Alchemy spell {spell}; reconcile the live override")
+        # A pinned reference that agrees with the known older bill is not a conflict.
+        if reference == before:
+            reference = after
+    return reagents, reference
+
+
 def generate(cache, build, professions):
     ref = json.loads((cache / "recipes.json").read_text(encoding="utf-8-sig"))
+    hotfixes = json.loads((ROOT / "tools/alchemy-reagent-hotfix.json").read_text(encoding="utf-8"))["recipes"]
     table = lambda name: db_rows(cache, name)
     skill_lines = by_id(table("SkillLine"))
     eligible = {(int(r["SkillLine"]), int(r["Spell"])) for r in table("SkillLineAbility")}
@@ -262,6 +279,8 @@ def generate(cache, build, professions):
         row = ingredients.get(spell, {})
         reagents = [{"itemId": int(row[f"Reagent_{i}"]), "quantity": int(row[f"ReagentCount_{i}"])}
                     for i in range(8) if int(row.get(f"ReagentCount_{i}", 0)) > 0]
+        reagents, reference_reagents = hotfixed_reagents(
+            spell, reagents, seed, hotfixes.get(str(spell)) if profession == "Alchemy" else None)
         output = int(create[0]["EffectItemType"]) if len(create) == 1 else None
         count = float(create[0]["EffectBasePointsF"]) if len(create) == 1 else 0.0
         product = seed["makes"] if seed else None
@@ -286,7 +305,7 @@ def generate(cache, build, professions):
             reason = "Incomplete client data"
         elif int(sparse[output]["Bonding"]) in (1, 4):
             reason = "Bound or quest output"
-        elif seed and sorted((r["itemId"], r["quantity"]) for r in reagents) != sorted((r["item"], r["count"]) for r in seed["reagents"]):
+        elif seed and sorted((r["itemId"], r["quantity"]) for r in reagents) != reference_reagents:
             reason = "Conflicting reagent records"
         recipe = {"id": spell, "name": name, "profession": profession, "reagents": reagents}
         learn_level = int(spell_levels.get(spell, {}).get("SpellLevel", 0))
